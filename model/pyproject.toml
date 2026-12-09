@@ -1,0 +1,29 @@
+[project]
+name = "db-model"
+version = "0.1.0"
+description = "Trains the delay-band model on the laptop, from extracts of the collector's backup (D28)."
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+    "pandas>=3.1.2",
+]
+
+[project.scripts]
+db-model-pull = "db_model.pull:main"
+db-model-features = "db_model.features:main"
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv.sources]
+db-ml = { path = "../", editable = true }
+
+[dependency-groups]
+dev = [
+    "db-ml",
+    "pytest>=9.2.0",
+]

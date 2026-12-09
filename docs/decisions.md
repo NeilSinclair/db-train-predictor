@@ -319,7 +319,7 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
 
 ## D19. Model training in its own package and container on the VPS
 - **Date:** 2026-10-20
-- **Status:** Accepted (no training code yet)
+- **Status:** Superseded by D28 (2026-12-09)
 - **Context:** The model will be trained on the VPS; the frontend will be
   hosted elsewhere. The VPS has 2 vCPUs and 4 GB of RAM, ~1.8 GB of which
   other services already use, and the collector must never be starved.
@@ -576,3 +576,42 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   forecasts sit at exactly 0 minutes far more often (CB 63%, MRB 57%,
   against 13% for ICE), but all show some live deviations. Kept for now;
   decide from the model's calibration per operator.
+
+## D28. Train the model on the laptop, from extracts of the backup
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Supersedes:** D19.
+- **Context:** D19 put training on the VPS, capped at about 1 CPU and
+  1.5 GB so the collector is never starved. D20 then put the prediction
+  API on the laptop, reading a copy of the data from the VPS. The first
+  EDA (D27) pulled compact extracts of the nightly backup copy to the
+  laptop and built 1.6M labelled rows in DuckDB in minutes. The laptop
+  (Apple M1, 8 cores, 8 GB) has far more room than D19's caps allow, for
+  trying several models and settings.
+- **Decision:**
+  - **Train on the laptop.** The VPS only collects and backs up.
+  - **Data:** a standard-library-only extract script runs in the
+    collector image on the VPS, against the nightly backup copy (never
+    the live database, for D19's reason: a long read stops WAL
+    checkpoints), and streams gzip CSV over SSH. Only the columns
+    training needs; route strings are reduced to stop counts and end
+    points. No full database copy: the database is several GB and the
+    laptop's disk is short.
+  - **Code in `model/`, its own uv project** (own `pyproject.toml` and
+    `uv.lock`), not a workspace member. The collector's image and lock
+    file stay as they are and the ML libraries never reach the VPS.
+    `db-ml` is only a dev dependency, so tests can build the real schema.
+    No `trainer` compose service.
+  - **Feature cutoff:** whole days. For a stop on German local day D, the
+    past-window features use days up to D−2, which always ends at least
+    24 hours before the stop (D22's cutoff). The EDA used days up to D−1,
+    which is slightly optimistic for morning trains.
+  - **Labels and exclusions as in D27.** Past windows are built from the
+    same rows, plus stops cancelled before their service day (they are
+    part of a train's record).
+- **Consequences:**
+  - Retraining is a manual job on the laptop: pull the extracts, build
+    the features, train.
+  - The local prediction API (D20) can load the model file directly.
+  - If the laptop's disk gets tight, extracts can be limited to a date
+    range.

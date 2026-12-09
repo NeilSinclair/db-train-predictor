@@ -29,3 +29,7 @@ eda = [
     "matplotlib>=3.11.2",
     "pandas>=3.1.2",
 ]
+
+[tool.pytest.ini_options]
+# The model package has its own project and tests (D28): cd model && uv run pytest.
+testpaths = ["tests"]

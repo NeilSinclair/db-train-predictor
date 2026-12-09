@@ -13,3 +13,7 @@ tests/
 
 # Deployment scripts run on the host, not in the container.
 deploy/
+
+# The model and the analysis run on the laptop (D28), not in the collector.
+model/
+experiments/

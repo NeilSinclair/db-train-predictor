@@ -10,8 +10,10 @@ nightly backups (D24). Since D26 it keeps only each stop's latest state and
 records `/rchg` gaps. The model predicts the departure at the boarding
 station and the arrival at the alighting station, in delay bands (D22,
 D25). The first EDA is done ([eda.md](eda.md), D27): bands confirmed,
-labels checked, first feature set chosen. **Next:** set up training
-(D19) and build the first model.
+labels checked, first feature set chosen. Training runs on the laptop
+from extracts of the backup (D28); the `model/` package has the extract,
+load and feature steps with tests. **Next:** train a baseline and the
+first model.
 
 ## Done 2026-10-20 (from the code review)
 
@@ -143,23 +145,31 @@ doesn't keep these, so each day without them is lost:
   - [x] Both targets scored (D25). Bands confirmed over one number.
   - [ ] Check our late shares (ICE ~55% 6+ late) against DB's published
     monthly punctuality for Oct–Nov 2026; ours look high.
-  - [ ] Leave out stops in `rchg_gaps` gaps (D26) when building training
-    data; there are none before 9 Dec.
+  - [x] Leave out stops in `rchg_gaps` gaps (D26) when building training
+    data; there are none before 9 Dec. Done in `model/` (D28).
 - [ ] **Clock-change parsing:** a forecast in the repeated 02:00 hour from
   `/fchg` or `/rchg` is resolved against the fetch time, because change
   entries carry no planned time; 58 stops on 25 Oct 2026 are an hour off
   (eda.md). Re-resolve against the stored planned time in `save_changes`,
   with a test, before 31 Oct 2027.
-- [ ] Rebuild the EDA's band and past-window features with tests in the
-  `model/` package when training starts (D19); `experiments/eda/` is
-  throwaway analysis code.
+- [x] Rebuild the EDA's band and past-window features with tests in the
+  `model/` package (D28); `experiments/eda/` is throwaway analysis code.
+  Done 2026-12-09, with the D27 exclusions (including `rchg_gaps`).
 - [ ] Check whether `/plan` returns tomorrow's hours, and whether
   Open-Meteo keeps archived forecasts (features.md, open questions).
 - [x] Where the prediction API runs (D20): locally in Docker for now; the
   cloud once the model has been tuned.
-- [ ] Set up training as in D19: `model/` workspace member, `trainer`
-  compose service with a profile and CPU/memory limits, trained from the
-  nightly backup copy.
+- [x] ~~Set up training as in D19~~: superseded by D28, training runs on
+  the laptop; `model/` is its own uv project (2026-12-09).
+- [ ] **First model (D28):** a lookup baseline (the train's own 28-day
+  record), then gradient-boosted trees over the six bands; time split
+  with a calibration week (D22); AUC for late or not, log loss,
+  calibration per band and per operator (D27's open question), and a
+  with/without comparison per feature group. Use complete days only:
+  the tables include 20 Oct (half a day, no operators) and the day of the
+  backup (outcomes not final yet); the 28-day windows fill up from about
+  19 Nov. Run it with `cd model && uv run db-model-pull --host ...`, then
+  `uv run db-model-features`.
 - [ ] Copy only what the collector needs into its image (an allowlist in
   `.dockerignore`) plus a build-time `import db_ml.collector` check, once
   the repo holds model or frontend code.
