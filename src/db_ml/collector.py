@@ -3,7 +3,9 @@
 Three kinds of task, in priority order:
 
 1. ``/rchg`` for every EVA every 90 seconds. Entries cover the last two
-   minutes, so live changes are never missed (D10, D13).
+   minutes, so live changes are never missed (D10, D13). If two successful
+   polls of a station are further apart than that, the gap is recorded,
+   since only each stop's latest state is kept (D26).
 2. ``/plan`` for every hour from 12 hours ago to 4 hours ahead. Past hours
    matter because ``/fchg`` reaches back 8-12 hours and its changes need a
    stop to attach to; new hours are added as time moves on (D13).
@@ -47,6 +49,7 @@ from db_ml.db import (
     fetched_plan_hours,
     init_db,
     record_plan_fetch,
+    record_rchg_poll,
     save_changes,
     save_plan,
 )
@@ -62,6 +65,8 @@ from db_ml.timetables import (
 logger = logging.getLogger(__name__)
 
 RCHG_INTERVAL = timedelta(seconds=90)
+# How far back /rchg reaches. Polls further apart than this can miss changes.
+RCHG_WINDOW = timedelta(minutes=2)
 FCHG_INTERVAL = timedelta(hours=1)
 PLAN_HOURS_AHEAD = 4
 PLAN_HOURS_BACK = 12
@@ -443,7 +448,22 @@ class Collector:
         if content is None:
             return SaveResult()
         stops = parse_timetable(content, task.eva, fetched_at)
-        return save_changes(self._conn, stops, fetched_at, "rchg" if recent else "fchg")
+        result = save_changes(self._conn, stops, fetched_at)
+        if recent:
+            self._record_rchg_poll(task.eva, fetched_at)
+        return result
+
+    def _record_rchg_poll(self, eva: int, polled_at: datetime) -> None:
+        """Notes a successful ``/rchg`` poll, and logs a gap if there was one.
+
+        Args:
+            eva: The EVA number polled.
+            polled_at: When the request was sent.
+        """
+        gap = record_rchg_poll(self._conn, eva, polled_at, RCHG_WINDOW)
+        if gap is not None:
+            logger.warning("No /rchg for EVA %s for %s: changes in between may be missing", eva, gap)
+            self.stats["rchg_gaps"] += 1
 
     def _record(self, task: Task, result: SaveResult) -> None:
         """Adds a finished task to the stats.
@@ -506,10 +526,10 @@ class Collector:
             return
         s = self.stats
         logger.info(
-            "Last %d min: rchg %d requests, %d changed; fchg %d requests, %d changed; "
+            "Last %d min: rchg %d requests, %d changed, %d gaps; fchg %d requests, %d changed; "
             "plan %d requests, %d stops; %d errors; %d plan fetches queued",
             (now - self._last_summary).total_seconds() // 60,
-            s["rchg_requests"], s["rchg_saved"], s["fchg_requests"], s["fchg_saved"],
+            s["rchg_requests"], s["rchg_saved"], s["rchg_gaps"], s["fchg_requests"], s["fchg_saved"],
             s["plan_requests"], s["plan_saved"], s["errors"], self.pending(Kind.PLAN),
         )
         self.stats.clear()

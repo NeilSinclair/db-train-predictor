@@ -13,6 +13,7 @@ from db_ml.db import (
     fetched_plan_hours,
     init_db,
     record_plan_fetch,
+    record_rchg_poll,
     schema_version,
     sync_station_evas,
     upsert_stations,
@@ -76,7 +77,7 @@ def test_database_path_defaults_and_can_be_overridden(monkeypatch):
 
 
 def test_new_database_starts_on_the_latest_schema_version(conn):
-    assert schema_version(conn) == len(MIGRATIONS) == 3
+    assert schema_version(conn) == len(MIGRATIONS) == 4
 
 
 def test_database_from_before_migrations_is_upgraded_without_losing_data():
@@ -130,6 +131,7 @@ def test_init_db_creates_collector_tables_and_is_repeatable(conn):
     }
     assert tables == {
         "stations", "station_evas", "stops", "stop_changes", "stop_messages", "plan_fetches",
+        "rchg_polls", "rchg_gaps",
     }
 
 
@@ -211,3 +213,50 @@ def test_record_plan_fetch_and_look_it_up(conn):
     assert fetched_plan_hours(conn, {"26102020", "26102022"}) == {(8098160, "26102020")}
     row = conn.execute("SELECT fetched_at FROM plan_fetches WHERE hour_label = '26102020'").fetchone()
     assert row["fetched_at"] == "2026-10-20T18:05:00+00:00"
+
+
+POLLED = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+WINDOW = timedelta(minutes=2)
+
+
+def gaps(conn) -> list[tuple]:
+    """Reads all recorded /rchg gaps.
+
+    Args:
+        conn: An open database connection.
+
+    Returns:
+        (EVA, gap start, gap end) tuples, oldest first.
+    """
+    return [tuple(r) for r in conn.execute("SELECT eva, gap_start, gap_end FROM rchg_gaps ORDER BY gap_start")]
+
+
+def test_first_rchg_poll_is_not_a_gap(conn):
+    upsert_stations(conn, [BERLIN])
+    sync_station_evas(conn, [berlin_eva(8098160, True)])
+
+    assert record_rchg_poll(conn, 8098160, POLLED, WINDOW) is None
+    assert gaps(conn) == []
+
+
+def test_rchg_polls_within_the_window_are_not_a_gap(conn):
+    upsert_stations(conn, [BERLIN])
+    sync_station_evas(conn, [berlin_eva(8098160, True)])
+    record_rchg_poll(conn, 8098160, POLLED, WINDOW)
+
+    assert record_rchg_poll(conn, 8098160, POLLED + WINDOW, WINDOW) is None
+    assert gaps(conn) == []
+
+
+def test_rchg_polls_further_apart_than_the_window_record_a_gap(conn):
+    upsert_stations(conn, [BERLIN])
+    sync_station_evas(conn, [berlin_eva(8098160, True), berlin_eva(8011160, True)])
+    record_rchg_poll(conn, 8098160, POLLED, WINDOW)
+    record_rchg_poll(conn, 8011160, POLLED, WINDOW)
+
+    gap = record_rchg_poll(conn, 8098160, POLLED + timedelta(minutes=7), WINDOW)
+    after = record_rchg_poll(conn, 8098160, POLLED + timedelta(minutes=8), WINDOW)
+
+    assert gap == timedelta(minutes=7) and after is None
+    # Only the EVA that went quiet has a gap; it runs between the two polls.
+    assert gaps(conn) == [(8098160, "2026-12-09T12:00:00+00:00", "2026-12-09T12:07:00+00:00")]

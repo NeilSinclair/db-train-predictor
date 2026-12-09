@@ -99,9 +99,29 @@ doesn't keep these, so each day without them is lost:
   diversions (F25).
 
 **After it has run for a while:**
-- [ ] After day one, measure database growth against the ~10 GB/year
+- [x] After day one, measure database growth against the ~10 GB/year
   estimate (D11) and check free disk space. The 5-minute live run stored
   ~700 snapshots, but that was inflated by first-time snapshots.
+  **Measured 2026-11-21:** 2.7 GB after 32 days (~85 MB/day, ~31 GB/year,
+  about 3× the estimate); 813k stops, 7.8M changes, 1.2M messages; ~25.5k
+  stops per weekday. Disk: 11 of 38 GB used, 25 GB free.
+- [x] **Disk runway:** at ~85 MB/day for the live database plus the same
+  again for the nightly backup copy on the same disk, the 25 GB free lasts
+  until about April 2027. Decide before then: a bigger disk or volume
+  (D11 allows moving the database), or slimming `stop_changes`.
+  **Decided 2026-12-09 (D26):** `stop_changes` gets no new rows.
+
+**Only each stop's latest state (D26, 2026-12-09):**
+- [x] `save_changes` stops writing `stop_changes`; migration 4 records
+  `/rchg` gaps (`rchg_polls`, `rchg_gaps`). Tests updated and added.
+- [ ] Deploy to the VPS (`git pull`, `docker compose up -d --build`;
+  migration 4 runs at startup). Check the summary line shows `0 gaps`.
+- [ ] A week after the deploy, measure growth again and redo the disk
+  runway sum.
+- [ ] After EDA has used it, drop `stop_changes` and `VACUUM` to reclaim
+  the space. `VACUUM` needs free space about the size of the database
+  and blocks the collector while it runs, so stop the collector first.
+  Update `deploy/backup/db-ml-backup-check.sh`, which counts its rows.
 - [ ] **Clock change, night of 24/25 Oct 2026:** check that night's data
   against the rules in D14 (forecasts in the repeated 02:00 hour,
   departures after arrivals, one `/plan` fetch for local 02:00).
@@ -112,6 +132,15 @@ doesn't keep these, so each day without them is lost:
   feature hypotheses in [features.md](features.md); check that stops with
   no changed time really ran on time; compare delay bands with a plain
   regression (D22).
+  - Per operator and category, how often forecasts never moved from the
+    planned time (D26): leave out or flag buses and operators without
+    live data.
+  - Use `stop_changes` (history until D26) to check that final forecasts
+    are stable, before the table is dropped.
+  - Leave out stops whose arrival or departure falls in an `rchg_gaps`
+    gap at their station.
+  - Both targets: departure at the boarding station and arrival at the
+    alighting station (D25).
 - [ ] Check whether `/plan` returns tomorrow's hours, and whether
   Open-Meteo keeps archived forecasts (features.md, open questions).
 - [x] Where the prediction API runs (D20): locally in Docker for now; the

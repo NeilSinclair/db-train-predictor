@@ -22,6 +22,8 @@ RE_4678 = "-2204298528222529683-2610201939-9"
 S_35766 = "488578513775240193-2610201928-10"
 RB_12 = "3203200605183773385-2610201947-1"
 VIA_25169 = "5031310367914604275-2610201224-1"
+# A planned stop whose change entry holds only a construction notice.
+NOTICE_ONLY = "1595700573828912109-2610202034-1"
 
 
 def load(name: str) -> list:
@@ -118,12 +120,14 @@ def test_save_plan_skips_unknown_eva(conn):
 def test_save_changes_after_plan(conn):
     save_plan(conn, PLAN, FETCHED_AT)
 
-    result = save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    result = save_changes(conn, CHANGES, FETCHED_AT)
 
-    # 7 planned stops + 3 full-detail entries (ICE 729, ICE 2851, VIA 25169).
-    # Skipped: S 35766 (not stored) and RB12 (unknown, no details).
-    assert (result.saved, result.unchanged, result.skipped) == (10, 0, 2)
-    assert count(conn, "stop_changes") == 10
+    # 6 planned stops + 3 full-detail entries (ICE 729, ICE 2851, VIA 25169).
+    # Unchanged: the planned stop with only a notice. Skipped: S 35766 (not
+    # stored) and RB12 (unknown, no details).
+    assert (result.saved, result.unchanged, result.skipped) == (9, 1, 2)
+    notice = conn.execute("SELECT category FROM stop_messages WHERE stop_id = ?", (NOTICE_ONLY,)).fetchone()
+    assert notice[0] == "BAUARBEITEN"
     row = stop_row(conn, ICE_1554)
     assert row["changed_arrival"] == "2026-10-20T18:51:00+00:00"
     assert row["changed_departure"] == "2026-10-20T18:57:00+00:00"
@@ -133,7 +137,7 @@ def test_save_changes_after_plan(conn):
 
 
 def test_save_changes_creates_stop_from_full_detail_entry(conn):
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
 
     row = stop_row(conn, ICE_729)
     assert (row["category"], row["train_number"]) == ("ICE", "729")
@@ -142,94 +146,83 @@ def test_save_changes_creates_stop_from_full_detail_entry(conn):
 
 
 def test_save_changes_skips_stops_without_plan_until_plan_arrives(conn):
-    first = save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    first = save_changes(conn, CHANGES, FETCHED_AT)
     assert stop_row(conn, ICE_1554) is None
 
     save_plan(conn, PLAN, FETCHED_AT)
-    second = save_changes(conn, CHANGES, FETCHED_AT + timedelta(hours=1), "fchg")
+    second = save_changes(conn, CHANGES, FETCHED_AT + timedelta(hours=1))
 
     assert first.saved == 3
-    assert second.saved == 7  # the planned stops now get their first snapshot
+    assert second.saved == 6  # the planned stops with changes now get them
     assert stop_row(conn, ICE_1554)["changed_arrival"] == "2026-10-20T18:51:00+00:00"
 
 
-def test_save_changes_adds_a_row_only_when_state_changes(conn):
+def test_save_changes_leaves_unchanged_stops_alone(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
 
-    again = save_changes(conn, CHANGES, FETCHED_AT + timedelta(minutes=2), "rchg")
+    again = save_changes(conn, CHANGES, FETCHED_AT + timedelta(minutes=2))
 
     assert (again.saved, again.unchanged) == (0, 10)
-    assert count(conn, "stop_changes") == 10
+    assert stop_row(conn, ICE_1554)["last_updated_at"] == "2026-10-20T18:00:00+00:00"
 
 
-def test_save_changes_records_a_later_delay(conn):
+def test_save_changes_keeps_only_the_latest_state(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
     ice = next(s for s in CHANGES if s.stop_id == ICE_1554)
     later = replace(ice, arrival=replace(ice.arrival, changed_time=ice.arrival.changed_time + timedelta(minutes=5)))
 
-    result = save_changes(conn, [later], FETCHED_AT + timedelta(minutes=3), "rchg")
+    result = save_changes(conn, [later], FETCHED_AT + timedelta(minutes=3))
 
     assert result.saved == 1
-    history = conn.execute(
-        "SELECT observed_at, source, changed_arrival FROM stop_changes WHERE stop_id = ? ORDER BY change_id",
-        (ICE_1554,),
-    ).fetchall()
-    assert [tuple(r) for r in history] == [
-        ("2026-10-20T18:00:00+00:00", "fchg", "2026-10-20T18:51:00+00:00"),
-        ("2026-10-20T18:03:00+00:00", "rchg", "2026-10-20T18:56:00+00:00"),
-    ]
-    assert stop_row(conn, ICE_1554)["changed_arrival"] == "2026-10-20T18:56:00+00:00"
+    row = stop_row(conn, ICE_1554)
+    assert row["changed_arrival"] == "2026-10-20T18:56:00+00:00"
+    assert row["last_updated_at"] == "2026-10-20T18:03:00+00:00"
+    assert count(conn, "stop_changes") == 0  # no history since D26
 
 
 def test_save_changes_stores_cancellation_time_operator_and_changed_path(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
 
     assert stop_row(conn, ICE_1554)["operator"] == "80"  # from /plan
     ice_1119 = stop_row(conn, ICE_1119)
     assert ice_1119["arrival_cancelled_at"] == "2026-10-20T12:43:00+00:00"
     assert ice_1119["changed_route_before"] == ""
-    snapshot = conn.execute(
-        "SELECT arrival_cancelled_at FROM stop_changes WHERE stop_id = ?", (ICE_1119,)
-    ).fetchone()
-    assert snapshot[0] == "2026-10-20T12:43:00+00:00"
     via = stop_row(conn, VIA_25169)  # created from a full-detail change entry
     assert (via["operator"], via["category"]) == ("R4", "VIA")
 
 
 def test_save_changes_records_a_diversion(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
     ice = next(s for s in CHANGES if s.stop_id == ICE_1554)
     diverted = replace(ice, departure=replace(ice.departure, changed_path="Hanau Hbf|Fulda"))
 
-    result = save_changes(conn, [diverted], FETCHED_AT + timedelta(minutes=3), "rchg")
+    result = save_changes(conn, [diverted], FETCHED_AT + timedelta(minutes=3))
 
     assert result.saved == 1
     assert stop_row(conn, ICE_1554)["changed_route_after"] == "Hanau Hbf|Fulda"
-    assert count(conn, "stop_changes") == 11
 
 
 def test_save_changes_records_reinstated_train(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
     ice = next(s for s in CHANGES if s.stop_id == ICE_1119)
     reinstated = replace(ice, arrival=replace(ice.arrival, cancelled=False))
 
-    save_changes(conn, [reinstated], FETCHED_AT + timedelta(minutes=5), "rchg")
+    save_changes(conn, [reinstated], FETCHED_AT + timedelta(minutes=5))
 
     assert stop_row(conn, ICE_1119)["arrival_cancelled"] == 0
-    assert count(conn, "stop_changes") == 11
 
 
 def test_save_changes_stores_messages_once(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
     before = count(conn, "stop_messages")
 
-    save_changes(conn, CHANGES, FETCHED_AT + timedelta(minutes=2), "rchg")
+    save_changes(conn, CHANGES, FETCHED_AT + timedelta(minutes=2))
 
     assert count(conn, "stop_messages") == before > 0
     notice = conn.execute(
@@ -244,7 +237,7 @@ def test_save_changes_stores_messages_once(conn):
 
 def test_save_plan_again_keeps_changed_values(conn):
     save_plan(conn, PLAN, FETCHED_AT)
-    save_changes(conn, CHANGES, FETCHED_AT, "fchg")
+    save_changes(conn, CHANGES, FETCHED_AT)
 
     save_plan(conn, PLAN, FETCHED_AT + timedelta(hours=1))
 

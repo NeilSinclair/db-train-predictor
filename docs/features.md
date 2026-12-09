@@ -7,10 +7,12 @@ exploratory analysis (EDA). Add to it freely; mark what EDA finds.
 
 ## The question and the target
 
-**Question:** how late will the train I'm taking tomorrow be?
+**Question:** how late will the train I'm taking tomorrow be, leaving
+the station I board at and arriving at the station I get off at?
 
-**Target:** the arrival at the station where you get off, as one of six
-delay bands (D22):
+**Targets:** the departure at the station where you get on (D25) and the
+arrival at the station where you get off (D22), each as one of six delay
+bands:
 
 | Band | Meaning |
 |---|---|
@@ -21,9 +23,12 @@ delay bands (D22):
 | 60+ | 60 minutes or more late |
 | cancelled | the arrival at that station was cancelled |
 
-The delay is the last changed arrival we saw for the stop minus the planned
-arrival. A stop where DB never posted a changed time probably ran on time;
-EDA should check that before we rely on it.
+The delay is the last changed time we saw for the stop minus the planned
+time. DB's API has no actual times, only forecasts; the last forecast
+stands in for the actual time, and for most trains it is updated until
+the train arrives (D26). A stop where DB never posted a changed time
+probably ran on time; EDA should check that before we rely on it, and
+whether some operators' "on time" just means DB has no live data (D26).
 
 **Rule for every feature:** computed only from data from before a cutoff,
 about 24 hours before the planned departure, because that's all the model

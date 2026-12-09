@@ -21,7 +21,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -134,10 +134,30 @@ ALTER TABLE stop_messages ADD COLUMN valid_to TEXT;
 ALTER TABLE stop_messages ADD COLUMN priority INTEGER;
 """
 
+# Gaps in /rchg coverage (D26). Only each stop's latest state is kept now, so
+# a change /rchg missed is lost unless /fchg still lists the stop. /rchg
+# covers the last two minutes, so two successful polls of a station further
+# apart than that leave a gap; training can leave out stops whose final state
+# falls in one. The last poll time is kept here, not in memory, so collector
+# downtime shows up as a gap too.
+SCHEMA_V4 = """
+CREATE TABLE rchg_polls (
+    eva          INTEGER PRIMARY KEY REFERENCES station_evas (eva),
+    last_poll_at TEXT NOT NULL
+);
+
+CREATE TABLE rchg_gaps (
+    eva       INTEGER NOT NULL REFERENCES station_evas (eva),
+    gap_start TEXT NOT NULL,
+    gap_end   TEXT NOT NULL,
+    PRIMARY KEY (eva, gap_start)
+);
+"""
+
 # Schema migrations in order: entry N takes the database from version N to
 # N + 1, tracked in SQLite's ``PRAGMA user_version``. Only ever append; never
 # edit a migration that has run on a real database.
-MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3]
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4]
 
 
 def database_path() -> Path:
@@ -370,7 +390,8 @@ def _planned_row(stop: Stop, observed_at: datetime) -> dict[str, Any]:
 
 
 # The changeable state of a stop, in the order ``_snapshot`` returns it. These
-# are the column names in both ``stop_changes`` and ``stops``.
+# are column names in ``stops`` (and in ``stop_changes``, which holds the
+# history collected until D26 and gets no new rows).
 SNAPSHOT_COLUMNS = (
     "changed_arrival", "changed_departure", "changed_platform",
     "arrival_cancelled", "departure_cancelled",
@@ -380,7 +401,7 @@ SNAPSHOT_COLUMNS = (
 
 
 def _snapshot(stop: Stop) -> tuple:
-    """Extracts the changeable state of a stop, as stored in ``stop_changes``.
+    """Extracts the changeable state of a stop.
 
     Args:
         stop: A stop parsed from a change feed.
@@ -475,43 +496,73 @@ def fetched_plan_hours(conn: sqlite3.Connection, hour_labels: set[str]) -> set[t
     return {(row["eva"], row["hour_label"]) for row in rows}
 
 
-def _last_snapshot(conn: sqlite3.Connection, stop_id: str) -> tuple | None:
-    """Reads the most recent stored snapshot for a stop.
+def record_rchg_poll(
+    conn: sqlite3.Connection, eva: int, polled_at: datetime, max_interval: timedelta
+) -> timedelta | None:
+    """Notes a successful ``/rchg`` poll, and a gap if the last one was too long ago.
 
     Args:
         conn: An open database connection.
-        stop_id: The stop to look up.
+        eva: The EVA number polled.
+        polled_at: When the request was sent.
+        max_interval: The longest time between two polls that can't miss a
+            change: how far back ``/rchg`` reaches.
 
     Returns:
-        The snapshot tuple in ``_snapshot`` order, or None if there's none.
+        The time since the previous poll if it was longer than
+        ``max_interval``, in which case it is stored in ``rchg_gaps``;
+        otherwise None. An EVA's first poll is never a gap.
     """
-    row = conn.execute(
-        f"SELECT {', '.join(SNAPSHOT_COLUMNS)} FROM stop_changes "
-        "WHERE stop_id = ? ORDER BY change_id DESC LIMIT 1",
-        (stop_id,),
-    ).fetchone()
-    return tuple(row) if row else None
+    now = _iso(polled_at)
+    with conn:
+        row = conn.execute("SELECT last_poll_at FROM rchg_polls WHERE eva = ?", (eva,)).fetchone()
+        gap = polled_at - datetime.fromisoformat(row["last_poll_at"]) if row else None
+        if gap is not None and gap > max_interval:
+            conn.execute(
+                "INSERT OR IGNORE INTO rchg_gaps (eva, gap_start, gap_end) VALUES (?, ?, ?)",
+                (eva, row["last_poll_at"], now),
+            )
+        else:
+            gap = None
+        conn.execute(
+            """
+            INSERT INTO rchg_polls (eva, last_poll_at) VALUES (?, ?)
+            ON CONFLICT (eva) DO UPDATE SET last_poll_at = excluded.last_poll_at
+            """,
+            (eva, now),
+        )
+    return gap
 
 
-INSERT_SNAPSHOT = (
-    f"INSERT INTO stop_changes (stop_id, observed_at, source, {', '.join(SNAPSHOT_COLUMNS)}) "
-    f"VALUES (?, ?, ?, {', '.join('?' for _ in SNAPSHOT_COLUMNS)})"
-)
 UPDATE_STOP_STATE = (
     f"UPDATE stops SET {', '.join(f'{c} = ?' for c in SNAPSHOT_COLUMNS)}, last_updated_at = ? "
     "WHERE stop_id = ?"
 )
 
 
-def save_changes(
-    conn: sqlite3.Connection, stops: list[Stop], observed_at: datetime, source: str
-) -> SaveResult:
+def _current_state(conn: sqlite3.Connection, stop_id: str) -> tuple | None:
+    """Reads a stop's stored changeable state.
+
+    Args:
+        conn: An open database connection.
+        stop_id: The stop to look up.
+
+    Returns:
+        The state in ``_snapshot`` order, or None if the stop isn't stored.
+    """
+    row = conn.execute(
+        f"SELECT {', '.join(SNAPSHOT_COLUMNS)} FROM stops WHERE stop_id = ?", (stop_id,)
+    ).fetchone()
+    return tuple(row) if row else None
+
+
+def save_changes(conn: sqlite3.Connection, stops: list[Stop], observed_at: datetime) -> SaveResult:
     """Stores stops from an ``/fchg`` or ``/rchg`` response.
 
-    Each change-feed entry is the stop's full current change state. A new
-    ``stop_changes`` row is added only when that state differs from the last
-    one stored (D9), and the stop's ``changed_*`` columns are updated to
-    match. Messages are added once per stop.
+    Each change-feed entry is the stop's full current change state. When it
+    differs from what the stop holds, the stop's ``changed_*`` columns and
+    ``last_updated_at`` are updated; no history is kept (D26). Messages are
+    added once per stop.
 
     A change for a stop we don't have yet is kept only if the entry names
     the train (e.g. one added at short notice); then the stop is created
@@ -523,7 +574,6 @@ def save_changes(
         conn: An open database connection.
         stops: Stops parsed from a change feed.
         observed_at: When the response was fetched.
-        source: ``"fchg"`` or ``"rchg"``.
 
     Returns:
         How many stops changed, were unchanged and were skipped.
@@ -538,16 +588,16 @@ def save_changes(
                 continue
             if stop.has_train_details:
                 conn.execute(UPSERT_STOP, _planned_row(stop, observed_at))
-            elif not conn.execute("SELECT 1 FROM stops WHERE stop_id = ?", (stop.stop_id,)).fetchone():
+            current = _current_state(conn, stop.stop_id)
+            if current is None:
                 skipped += 1
                 continue
 
             snapshot = _snapshot(stop)
-            if snapshot == _last_snapshot(conn, stop.stop_id):
+            if snapshot == current:
                 unchanged += 1
             else:
                 saved += 1
-                conn.execute(INSERT_SNAPSHOT, (stop.stop_id, now, source, *snapshot))
                 conn.execute(UPDATE_STOP_STATE, (*snapshot, now, stop.stop_id))
             conn.executemany(
                 """

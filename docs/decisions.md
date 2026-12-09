@@ -122,7 +122,7 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
 
 ## D9. Keep the full history of updates to each stop
 - **Date:** 2026-10-20
-- **Status:** Accepted
+- **Status:** Superseded by D26 (2026-12-09)
 - **Decision:** Store every change we observe for a stop (forecast times,
   platform, cancellation) with the time we saw it, not just the latest value.
 - **Why:** The model has to predict from what is known at a given moment,
@@ -357,7 +357,7 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
 
 ## D22. What the model predicts, and from which features
 - **Date:** 2026-10-21
-- **Status:** Open (target decided; features are hypotheses until EDA)
+- **Status:** Open (target decided, extended by D25; features are hypotheses until EDA)
 - **Decided:** The model answers "how late will the train I'm taking
   tomorrow be?", a day or more ahead. Predicting a train already running
   (live delay) is out of scope: no value in it for us.
@@ -462,3 +462,84 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   even though the VPS is at Hetzner too (found during setup).
   Failures show in `systemctl --failed` and the journal; nothing alerts
   yet.
+
+## D25. Predict the departure delay at the boarding station too
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** The question users ask is "I'm taking the 9:00 from Berlin
+  to Hamburg tomorrow: what's the chance it leaves late, and that it
+  arrives late?" D22 only named the arrival.
+- **Decision:** Two predictions per journey, both in D22's bands (on time
+  means under 6 minutes late, so early counts as on time; cancelled is a
+  band): the departure at the station you board, and the arrival at the
+  station you get off. Each is a value of one stop, so the model trains on
+  one row per stop, not per pair of stations. A user's journey is looked
+  up as the train's stop at the boarding station plus the same trip's stop
+  at the alighting station (same `trip_id` and `trip_start`, later
+  `stop_index`).
+- **Findings (2026-12-09):**
+  - Berlin Hbf → Hamburg Hbf on 3 Dec 2026: 33 trains (21 ICE, 6 FLX,
+    4 RJ, 2 D), every one with a departure forecast at Berlin and an
+    arrival forecast at Hamburg; one cancellation, recorded at both.
+  - Network-wide, 1–7 Dec, buses excluded: of 191,296 pairs of a departure
+    and a later collected station named in its route, all 191,296 link to
+    the trip's stop at that station.
+- **Consequences:** Both stations must be among the 61 we collect (D4):
+  smaller stations along the way can be neither. The departure forecasts
+  carry the same caveats about forecast quality as arrivals (D26).
+
+## D26. Keep each stop's latest state, not its full history (migration 4)
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Supersedes:** D9.
+- **Context:** D9 kept every update to a stop so a model could predict
+  from what was known e.g. 30 minutes before departure. D22 then moved
+  the prediction to a day ahead and ruled out live prediction, so no
+  live update of a trip can be a feature any more. The history ran at
+  about 10 rows per stop (11.0M `stop_changes` rows for 1.14M stops by
+  4 Dec) and is likely most of the ~87 MB/day the database grows (not
+  measured per table).
+- **Findings (2026-12-09, 119,213 arrivals 1–8 Dec, cancellations left
+  out):**
+  - The Timetables API has no actual times, only the planned time (`pt`)
+    and DB's current forecast (`ct`). The last forecast stands in for the
+    actual time. 98% of arrivals had a forecast.
+  - DB keeps updating the forecast until the train arrives: for about
+    three quarters, the last update came within 2 minutes of the arrival
+    or later. Near arrival it jitters by 1–3 minutes (e.g. NWB 75088 into
+    Bremen Hbf on 5 Dec: 13–14 minutes late for 40 minutes, final 13).
+  - About 10% were last updated more than 15 minutes before arriving. Of
+    the 7,630 last updated over an hour before, 7,544 had a forecast equal
+    to the planned time: set early and never moved, not missed changes.
+    They cluster in buses (45% of bus arrivals) and some private operators
+    (NBE 32%, CB 29%, MRB 23%, SBH 20%, OE 18%) against 1.6% for ICE, so
+    DB probably has no live data for them and shows "on time" by default.
+  - `/rchg` covers the last 2 minutes and is polled every 90 s, so it sees
+    every change as long as no poll is missed.
+- **Decision:**
+  - `save_changes` updates a stop's `changed_*` columns and
+    `last_updated_at` when its state differs, and writes no
+    `stop_changes` rows. Messages are stored as before.
+  - Migration 4 adds `rchg_polls` (the last successful `/rchg` per EVA)
+    and `rchg_gaps` (`eva`, `gap_start`, `gap_end`): a gap is recorded
+    whenever two successful polls of a station are more than 2 minutes
+    apart, including across collector restarts. Gaps are logged as
+    warnings and counted in the 5-minute summary.
+  - Polling stays as it is. Polling `/fchg` instead of `/rchg` every 90 s
+    (same number of requests) would give an exact "last seen" for every
+    stop, but `/rchg` already sees every change, and `/fchg` would return
+    the same stale value where DB has no live data.
+  - The existing `stop_changes` rows stay until EDA has used them (e.g. to
+    check that final values are stable), then the table is dropped and
+    the space reclaimed.
+- **Consequences:**
+  - Training should leave out stops whose arrival or departure falls in
+    a gap at their station. `/fchg` (hourly, and at startup) catches up
+    stops still to come, so what a gap loses is mostly stops that left
+    during it.
+  - `rchg_polls` starts empty, so the restart that deploys migration 4
+    isn't recorded as a gap.
+  - EDA checks, per operator, how often forecasts never moved; buses
+    (mostly rail replacement) and operators whose "on time" can't be
+    trusted get left out or flagged.
+  - D23's note about extra `stop_changes` rows no longer applies.

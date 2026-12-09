@@ -305,15 +305,68 @@ def test_rchg_catches_up_after_falling_behind(conn, api, clock):
     assert times == [late, late + RCHG_INTERVAL, late + 2 * RCHG_INTERVAL]
 
 
+def rchg_gaps(conn) -> list[tuple]:
+    """Reads the recorded /rchg gaps.
+
+    Args:
+        conn: The database connection.
+
+    Returns:
+        (EVA, gap start, gap end) tuples, oldest first.
+    """
+    return [tuple(r) for r in conn.execute("SELECT eva, gap_start, gap_end FROM rchg_gaps ORDER BY gap_start")]
+
+
+def test_rchg_on_schedule_records_no_gaps(conn, api, clock):
+    collector = make_collector(conn, api, clock, evas=[FRANKFURT])
+
+    rchg_run_times(collector, clock, 4)
+
+    assert rchg_gaps(conn) == []
+    last = conn.execute("SELECT last_poll_at FROM rchg_polls WHERE eva = ?", (FRANKFURT,)).fetchone()[0]
+    assert last == (START + 3 * RCHG_INTERVAL).isoformat()
+
+
+def test_failed_rchg_poll_records_a_gap(conn, api, clock, caplog):
+    collector = make_collector(conn, api, clock, evas=[FRANKFURT])
+    rchg_run_times(collector, clock, 1)
+    api.fail[f"/rchg/{FRANKFURT}"] = 401
+    rchg_run_times(collector, clock, 1)
+    del api.fail[f"/rchg/{FRANKFURT}"]
+
+    rchg_run_times(collector, clock, 1)
+
+    # 180 s between the two successful polls, more than /rchg's 2 minutes.
+    assert rchg_gaps(conn) == [
+        (FRANKFURT, START.isoformat(), (START + 2 * RCHG_INTERVAL).isoformat()),
+    ]
+    assert collector.stats["rchg_gaps"] == 1
+    assert "No /rchg for EVA 8000105 for 0:03:00" in caplog.text
+
+
+def test_restart_after_downtime_records_a_gap(conn, api, clock):
+    first = make_collector(conn, api, clock, evas=[FRANKFURT])
+    rchg_run_times(first, clock, 1)
+
+    clock.current = START + timedelta(minutes=30)
+    second = make_collector(conn, api, clock, evas=[FRANKFURT])
+    rchg_run_times(second, clock, 1)
+
+    assert rchg_gaps(conn) == [(FRANKFURT, START.isoformat(), clock.current.isoformat())]
+
+
 def test_end_to_end_stores_plan_and_changes(conn, api, clock):
     collector = make_collector(conn, api, clock, evas=[FRANKFURT])
 
     run_tasks(collector, clock, PLAN_HOURS + 2)
 
     assert conn.execute("SELECT COUNT(*) FROM stops").fetchone()[0] == 10
-    assert conn.execute("SELECT COUNT(*) FROM stop_changes").fetchone()[0] == 10
-    assert collector.stats["fchg_saved"] == 10
+    # One planned stop's change entry holds only a notice, so 9 changed.
+    assert collector.stats["fchg_saved"] == 9
     assert collector.stats["plan_saved"] == 7
+    changed = conn.execute("SELECT COUNT(*) FROM stops WHERE changed_arrival IS NOT NULL").fetchone()[0]
+    assert changed > 0
+    assert conn.execute("SELECT COUNT(*) FROM stop_changes").fetchone()[0] == 0
 
 
 def test_new_hour_is_added_to_the_plan_window(conn, api, clock):
