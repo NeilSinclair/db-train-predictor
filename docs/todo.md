@@ -13,8 +13,10 @@ D25). The first EDA is done ([eda.md](eda.md), D27): bands confirmed,
 labels checked, first feature set chosen. Training runs on the laptop
 from extracts of the backup (D28); the `model/` package has the extract,
 load and feature steps with tests, and a baseline to beat (D29,
-[model.md](model.md)), and the first real model beats it (D30).
-**Next:** improve the model, then the prediction API (D20).
+[model.md](model.md)), and the first real model beats it (D30). A first
+version of the app runs on the laptop (D31): a local API and a React
+frontend that show each train's chances of every delay band.
+**Next:** improve the model, retrain it on all days for the app.
 
 ## Done 2026-10-20 (from the code review)
 
@@ -168,10 +170,13 @@ doesn't keep these, so each day without them is lost:
 - [x] **First model (D30, 2026-12-09):** scikit-learn gradient-boosted
   trees, calibrated; AUC 0.754 arrivals, 0.800 departures
   ([model.md](model.md)). `uv run db-model-trees`.
-- [ ] **Improve the first model:** tune it (learning rate, leaves, more
-  rounds; it stopped after 43–57); decide D27's operator question from the
+- [x] **Tune the trees (2026-12-09):** settings barely matter; chosen
+  large leaves and learning rate 0.05. Test AUC 0.758 arrivals, 0.803
+  departures ([model.md](model.md)). `uv run db-model-tune`.
+- [ ] **Improve the first model:** decide D27's operator question from the
   per-category calibration (SBH, NWB, ERB, OE are predicted too late);
-  per-operator calibration and a with/without comparison are in place.
+  retrain as data grows (the 28-day histories fill up from 19 Nov); add
+  holidays and weather (F17-F22).
   Earlier notes on the first model: AUC for late or not, log loss,
   calibration per band and per operator (D27's open question), and a
   with/without comparison per feature group. Use complete days only:
@@ -185,6 +190,18 @@ doesn't keep these, so each day without them is lost:
 - [ ] Journey builder: derive `journeys` from `stops` (D7).
 - [ ] Find DB's list of message codes (e.g. code 55 on ICE 372).
 - [ ] Delay prediction model.
-- [ ] Prediction API.
-- [ ] React frontend.
+- [x] **Prediction API (D31, 2026-12-09):** `cd model && uv run
+  db-model-serve`, on localhost:8000. Trains come from the same weekday a
+  week earlier.
+- [x] **React frontend (D31, 2026-12-09):** `cd frontend && npm run dev`,
+  on localhost:5173.
+- [ ] **Retrain the app's model on all complete days.** The saved models
+  were trained only up to the validation week (D29), so the app's
+  predictions miss the last two weeks of patterns. Keep the evaluated run
+  for scores; save a second fit on everything for the app.
+- [ ] Run the API in Docker on the laptop as D20 says, or record that
+  `uv run` is enough while it's only used locally.
+- [ ] Use `/plan` for tomorrow's real timetable instead of last week's,
+  if it returns tomorrow's hours (open question above) and the rate limit
+  allows (D20).
 - [ ] Add the pipeline commands to CLAUDE.md.

@@ -663,3 +663,51 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   arrivals and 0.800 for departures (baseline 0.744 and 0.788), 11.5% and
   15.2% of uncertainty removed (baseline 9.0% and 11.9%), and much better
   calibrated than the baseline.
+
+## D31. The first app: a local API and a React frontend
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** The user wants to enter a start and an end station and a
+  day, and see how late each train is likely to be, as a distribution
+  over the bands (D22, D25). The collector only fetches `/plan` up to 4
+  hours ahead (D15), so the data holds no timetable for tomorrow.
+- **Decision:**
+  - **Tomorrow's trains come from last week.** For a day that isn't in
+    the data, the trains are those of the latest complete day with the
+    same weekday, moved to the day asked about at the same local times.
+    The app says which day it used, and warns when DB's yearly timetable
+    change (the second Sunday of December) falls in between. A day that is
+    in the data uses its own trains and also shows what happened.
+  - **Days that can be asked about:** from the first day whose 28-day
+    windows lie wholly in the data, to two days after the last complete
+    day (the D28 cutoff), so tomorrow works when the data runs to
+    yesterday.
+  - **Same features as training.** `db_model.predict` builds a journey's
+    rows with the SQL the training tables use (`features.py`); the past
+    windows are aggregates over the same daily counts. Checked on real
+    data: for 6,000 stops of 3 Dec the features equal the training rows
+    exactly; a test checks the same on made-up stops.
+  - **API:** FastAPI in the `model/` package (`db_model.api`,
+    `uv run db-model-serve`), on localhost only. It opens the local DuckDB
+    read-only and loads the saved models (D28's consequence). Startup
+    takes about 5 s, a search about 0.3 s.
+  - **Frontend:** React with Vite and TypeScript in `frontend/`, tested
+    with Vitest and React Testing Library. Vite's dev server forwards
+    `/api` to the API. Each train shows the chance of leaving and of
+    arriving on time, and opens to show both distributions as segmented
+    bars plus a table. The bands are an ordered blue ramp, light to dark,
+    and cancelled is grey; the colours were checked with a palette
+    validator for light and dark mode.
+  - **Not in Docker yet:** D20 says the API runs in Docker on the laptop.
+    For one local user, `uv run` does the same with less to maintain;
+    revisit when the API moves off the laptop.
+- **Consequences:**
+  - A train that ran last week but not tomorrow (or the other way round)
+    is shown wrongly. Real plans for tomorrow would need `/plan` (open
+    question in [features.md](features.md)) and room in the rate limit
+    (D20).
+  - Predictions are only as fresh as the last pull of the extracts.
+  - The saved models were trained on the days before the validation and
+    test weeks (D29). The app should use a model refitted on all complete
+    days (to do).
+

@@ -75,6 +75,152 @@ FEATURES = [
 ]
 
 
+def band_sql(kind: str, alias: str = "s") -> str:
+    """SQL for a stop's band, as in ``BANDS``.
+
+    Args:
+        kind: ``"arrival"`` or ``"departure"``.
+        alias: The alias of the ``stops`` row.
+
+    Returns:
+        A CASE expression; '60+' when there is no forecast either.
+    """
+    return f"""CASE WHEN {alias}.{kind}_cancelled = 1 THEN 'cancelled'
+                    WHEN {alias}.{kind}_delay < 6 THEN 'on time'
+                    WHEN {alias}.{kind}_delay < 15 THEN '6-15'
+                    WHEN {alias}.{kind}_delay < 30 THEN '15-30'
+                    WHEN {alias}.{kind}_delay < 60 THEN '30-60'
+                    ELSE '60+' END"""
+
+
+# The keys the past-window groups use, from a ``stops`` row ``s`` and its
+# ``stations`` row ``st``.
+KEYS_SQL = """COALESCE(s.category, '') || ' ' || COALESCE(s.train_number, '') || ' @ '
+                   || CAST(s.eva AS VARCHAR) AS train_key,
+               CAST(s.eva AS VARCHAR) AS station_key,
+               COALESCE(NULLIF(s.origin, ''), st.timetable_name, CAST(s.eva AS VARCHAR)) || ' > '
+                   || COALESCE(NULLIF(s.destination, ''), st.timetable_name, CAST(s.eva AS VARCHAR))
+                   AS route"""
+
+
+def stop_features_sql(kind: str) -> str:
+    """SQL for the features of the stop itself (everything but past windows).
+
+    Args:
+        kind: ``"arrival"`` or ``"departure"``.
+
+    Returns:
+        A select list over ``o`` (a ``stops`` row with ``local_planned``,
+        its planned time in German local time) and ``p`` (the ``planned``
+        count of trains at its station and local hour).
+    """
+    return f"""o.eva, o.category, o.operator,
+               isodow(o.local_planned) AS weekday,
+               hour(o.local_planned) AS hour,
+               date_diff('minute', o.trip_start, o.planned_{kind}) AS minutes_from_start,
+               o.stops_before, o.stops_after, o.stops_before + o.stops_after + 1 AS trip_stops,
+               CASE WHEN o.stops_before = 0 THEN 'first' WHEN o.stops_after = 0 THEN 'last'
+                    ELSE 'between' END AS position,
+               date_diff('minute', o.planned_arrival, o.planned_departure) AS dwell,
+               o.coupled,
+               p.n AS station_hour_trains"""
+
+
+def planned_sql(kind: str) -> str:
+    """SQL for the number of trains planned at each station and local hour.
+
+    Args:
+        kind: ``"arrival"`` or ``"departure"``.
+
+    Returns:
+        A query with ``eva``, ``hour_start`` (local) and ``n``.
+    """
+    return f"""SELECT eva, date_trunc('hour', timezone('Europe/Berlin', planned_{kind})) AS hour_start,
+                   COUNT(*) AS n
+            FROM stops
+            WHERE planned_{kind} IS NOT NULL AND COALESCE(category, '') <> 'Bus'
+            GROUP BY ALL"""
+
+
+def window_stats_sql(group: str, days: int, frame: str) -> str:
+    """SQL for one past window's features, as aggregates over daily counts.
+
+    Args:
+        group: A key of ``GROUPS``.
+        days: One of ``WINDOWS``.
+        frame: What follows each aggregate, e.g. ``OVER w7`` or
+            ``FILTER (WHERE ...)``.
+
+    Returns:
+        A select list naming the columns ``past_window_columns`` lists.
+    """
+    return f"""COALESCE(SUM(n) {frame}, 0) AS {group}_runs_{days}d,
+                SUM(n_late) {frame} / SUM(n) {frame} AS {group}_late_{days}d,
+                SUM(n_cancel) {frame} / SUM(n) {frame} AS {group}_cancel_{days}d,
+                SUM(sum_delay) {frame} / NULLIF(SUM(n_delay) {frame}, 0) AS {group}_delay_{days}d,
+                {", ".join(f"SUM(n_{s}) {frame} / SUM(n) {frame} AS {group}_band_{s}_{days}d"
+                           for s in BAND_SLUGS.values())}"""
+
+
+def build_history(conn: duckdb.DuckDBPyConnection, kind: str, prefix: str = "") -> None:
+    """Creates the stops with a usable outcome and their daily counts.
+
+    Makes the temporary tables ``<prefix>outcomes`` (every stop with a
+    usable outcome, including those cancelled before their service day,
+    which only the past windows use) and ``<prefix>daily_<group>`` for each
+    of ``GROUPS`` (per key ``k`` and ``day``: runs, late runs,
+    cancellations, delays and runs per band).
+
+    Args:
+        conn: An open connection with ``stops``, ``stations`` and
+            ``rchg_gaps``.
+        kind: ``"arrival"`` or ``"departure"``.
+        prefix: Prepended to the table names, so both kinds can coexist.
+
+    Raises:
+        ValueError: If ``kind`` is invalid.
+    """
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
+    bad = " OR ".join(
+        f"s.planned_{kind} BETWEEN TIMESTAMPTZ '{start}' AND TIMESTAMPTZ '{end}'"
+        for start, end in BAD_PERIODS
+    )
+    conn.execute(f"""
+        CREATE OR REPLACE TEMP TABLE {prefix}outcomes AS
+        SELECT s.*,
+               CAST(timezone('Europe/Berlin', s.planned_{kind}) AS DATE) AS day,
+               timezone('Europe/Berlin', s.planned_{kind}) AS local_planned,
+               {band_sql(kind)} AS band,
+               (s.{kind}_cancelled = 1 OR s.{kind}_delay >= 6)::INT AS late,
+               CASE WHEN s.{kind}_cancelled = 0
+                    THEN least(greatest(s.{kind}_delay, 0), 120) END AS capped_delay,
+               (s.{kind}_cancelled = 1
+                AND CAST(timezone('Europe/Berlin', s.{kind}_cancelled_at) AS DATE)
+                    < CAST(timezone('Europe/Berlin', s.planned_{kind}) AS DATE))::INT
+                   AS cancelled_day_ahead,
+               {KEYS_SQL}
+        FROM stops s LEFT JOIN stations st USING (eva)
+        WHERE s.planned_{kind} IS NOT NULL
+          AND COALESCE(s.category, '') <> 'Bus'
+          AND (s.{kind}_cancelled = 1 OR s.{kind}_delay IS NOT NULL)
+          AND NOT ({bad})
+          AND NOT EXISTS (
+              SELECT 1 FROM rchg_gaps g
+              WHERE g.eva = s.eva
+                AND COALESCE(s.changed_{kind}, s.planned_{kind}) BETWEEN g.gap_start AND g.gap_end)
+    """)
+    for group, key in GROUPS.items():
+        conn.execute(f"""
+            CREATE OR REPLACE TEMP TABLE {prefix}daily_{group} AS
+            SELECT {key} AS k, day, COUNT(*) AS n, SUM(late) AS n_late,
+                   SUM({kind}_cancelled) AS n_cancel,
+                   SUM(capped_delay) AS sum_delay, COUNT(capped_delay) AS n_delay,
+                   {", ".join(f"SUM((band = '{b}')::INT) AS n_{s}" for b, s in BAND_SLUGS.items())}
+            FROM {prefix}outcomes GROUP BY ALL
+        """)
+
+
 def build_events(conn: duckdb.DuckDBPyConnection, kind: str, lead_days: int = LEAD_DAYS) -> None:
     """Creates the ``arrivals`` or ``departures`` table.
 
@@ -92,73 +238,16 @@ def build_events(conn: duckdb.DuckDBPyConnection, kind: str, lead_days: int = LE
     Raises:
         ValueError: If ``kind`` or ``lead_days`` is invalid.
     """
-    if kind not in KINDS:
-        raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
     if lead_days < 1:
         raise ValueError("lead_days must be at least 1, or the features see the outcome")
-    bad = " OR ".join(
-        f"s.planned_{kind} BETWEEN TIMESTAMPTZ '{start}' AND TIMESTAMPTZ '{end}'"
-        for start, end in BAD_PERIODS
-    )
-    # Every stop with a usable outcome, including those cancelled before
-    # their service day, which only the past windows use.
-    conn.execute(f"""
-        CREATE OR REPLACE TEMP TABLE outcomes AS
-        SELECT s.*,
-               CAST(timezone('Europe/Berlin', s.planned_{kind}) AS DATE) AS day,
-               timezone('Europe/Berlin', s.planned_{kind}) AS local_planned,
-               CASE WHEN s.{kind}_cancelled = 1 THEN 'cancelled'
-                    WHEN s.{kind}_delay < 6 THEN 'on time'
-                    WHEN s.{kind}_delay < 15 THEN '6-15'
-                    WHEN s.{kind}_delay < 30 THEN '15-30'
-                    WHEN s.{kind}_delay < 60 THEN '30-60'
-                    ELSE '60+' END AS band,
-               (s.{kind}_cancelled = 1 OR s.{kind}_delay >= 6)::INT AS late,
-               CASE WHEN s.{kind}_cancelled = 0
-                    THEN least(greatest(s.{kind}_delay, 0), 120) END AS capped_delay,
-               (s.{kind}_cancelled = 1
-                AND CAST(timezone('Europe/Berlin', s.{kind}_cancelled_at) AS DATE)
-                    < CAST(timezone('Europe/Berlin', s.planned_{kind}) AS DATE))::INT
-                   AS cancelled_day_ahead,
-               COALESCE(s.category, '') || ' ' || COALESCE(s.train_number, '') || ' @ '
-                   || CAST(s.eva AS VARCHAR) AS train_key,
-               CAST(s.eva AS VARCHAR) AS station_key,
-               COALESCE(NULLIF(s.origin, ''), st.timetable_name, CAST(s.eva AS VARCHAR)) || ' > '
-                   || COALESCE(NULLIF(s.destination, ''), st.timetable_name, CAST(s.eva AS VARCHAR))
-                   AS route
-        FROM stops s LEFT JOIN stations st USING (eva)
-        WHERE s.planned_{kind} IS NOT NULL
-          AND COALESCE(s.category, '') <> 'Bus'
-          AND (s.{kind}_cancelled = 1 OR s.{kind}_delay IS NOT NULL)
-          AND NOT ({bad})
-          AND NOT EXISTS (
-              SELECT 1 FROM rchg_gaps g
-              WHERE g.eva = s.eva
-                AND COALESCE(s.changed_{kind}, s.planned_{kind}) BETWEEN g.gap_start AND g.gap_end)
-    """)
-    for group, key in GROUPS.items():
-        conn.execute(f"""
-            CREATE OR REPLACE TEMP TABLE daily_{group} AS
-            SELECT {key} AS k, day, COUNT(*) AS n, SUM(late) AS n_late,
-                   SUM({kind}_cancelled) AS n_cancel,
-                   SUM(capped_delay) AS sum_delay, COUNT(capped_delay) AS n_delay,
-                   {", ".join(f"SUM((band = '{b}')::INT) AS n_{s}" for b, s in BAND_SLUGS.items())}
-            FROM outcomes GROUP BY ALL
-        """)
+    build_history(conn, kind)
+    for group in GROUPS:
         frames = ", ".join(
             f"w{d} AS (PARTITION BY k ORDER BY day RANGE BETWEEN "
             f"INTERVAL {lead_days + d - 1} DAY PRECEDING AND INTERVAL {lead_days} DAY PRECEDING)"
             for d in WINDOWS
         )
-        stats = ", ".join(
-            f"""COALESCE(SUM(n) OVER w{d}, 0) AS {group}_runs_{d}d,
-                SUM(n_late) OVER w{d} / SUM(n) OVER w{d} AS {group}_late_{d}d,
-                SUM(n_cancel) OVER w{d} / SUM(n) OVER w{d} AS {group}_cancel_{d}d,
-                SUM(sum_delay) OVER w{d} / NULLIF(SUM(n_delay) OVER w{d}, 0) AS {group}_delay_{d}d,
-                {", ".join(f"SUM(n_{s}) OVER w{d} / SUM(n) OVER w{d} AS {group}_band_{s}_{d}d"
-                           for s in BAND_SLUGS.values())}"""
-            for d in WINDOWS
-        )
+        stats = ", ".join(window_stats_sql(group, d, f"OVER w{d}") for d in WINDOWS)
         conn.execute(f"""
             CREATE OR REPLACE TEMP TABLE past_{group} AS
             SELECT k, day, {stats} FROM daily_{group} WINDOW {frames}
@@ -170,25 +259,9 @@ def build_events(conn: duckdb.DuckDBPyConnection, kind: str, lead_days: int = LE
     past = ", ".join(f"p_{g}.{c}" for g in GROUPS for c in past_window_columns(g))
     conn.execute(f"""
         CREATE OR REPLACE TABLE {kind}s AS
-        WITH planned AS (
-            -- Trains planned at each station and local hour, from the timetable.
-            SELECT eva, date_trunc('hour', timezone('Europe/Berlin', planned_{kind})) AS hour_start,
-                   COUNT(*) AS n
-            FROM stops
-            WHERE planned_{kind} IS NOT NULL AND COALESCE(category, '') <> 'Bus'
-            GROUP BY ALL
-        )
+        WITH planned AS ({planned_sql(kind)})
         SELECT o.stop_id, o.day, o.band, o.{kind}_delay AS delay, o.train_key AS train, o.route,
-               o.eva, o.category, o.operator,
-               isodow(o.local_planned) AS weekday,
-               hour(o.local_planned) AS hour,
-               date_diff('minute', o.trip_start, o.planned_{kind}) AS minutes_from_start,
-               o.stops_before, o.stops_after, o.stops_before + o.stops_after + 1 AS trip_stops,
-               CASE WHEN o.stops_before = 0 THEN 'first' WHEN o.stops_after = 0 THEN 'last'
-                    ELSE 'between' END AS position,
-               date_diff('minute', o.planned_arrival, o.planned_departure) AS dwell,
-               o.coupled,
-               p.n AS station_hour_trains,
+               {stop_features_sql(kind)},
                {past}
         FROM outcomes o
         LEFT JOIN planned p ON p.eva = o.eva AND p.hour_start = date_trunc('hour', o.local_planned)
