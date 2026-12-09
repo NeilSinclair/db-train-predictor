@@ -19,6 +19,14 @@ after a reboot (`restart: unless-stopped`). Logs rotate at 5 × 10 MB.
 Other things already run on the VPS (`mybot.service`, an `openclaw-gateway`
 process). The collector publishes no ports and uses ~100 MB of RAM.
 
+**SSH access:** `ssh neil@46.62.159.140`. The Hetzner firewall allows
+TCP 22 from any address (since 2026-12-09), because a rule for one home IP
+broke every time the ISP changed it. What keeps it safe is the SSH
+configuration: key-only login (`PasswordAuthentication no`) and root by
+key only (`PermitRootLogin prohibit-password`); `ufw` is active too. If
+SSH is ever locked out, the Hetzner Cloud Console's web console still
+works.
+
 ## Everyday commands
 
 Run from `/opt/db-ml` as `neil` (member of the `docker` group):
