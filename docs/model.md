@@ -15,8 +15,10 @@ across this page. Newest at the bottom. Run the commands from `model/`.
   one the higher chance of being late? 0.5 is a coin flip, 1.0 always
   right.
 - **Uncertainty removed:** how much the log loss (in bits) drops compared
-  with predicting the overall band shares for every stop. It covers all
-  six bands and punishes confident mistakes.
+  with knowing nothing: giving every stop the same answer, the share of
+  all stops in each band on the training days (for arrivals about 57% on
+  time, 21% 6-15, 11% 15-30, 5% 30-60, 2% 60+, 4% cancelled). It covers
+  all six bands and punishes confident mistakes.
 - **Calibration:** stops sorted by predicted P(late) and cut into ten
   equal groups; in each, the predicted and the observed share late should
   match, because users read these numbers as chances.
@@ -48,3 +50,58 @@ Data: train 21 Oct – 17 Nov, validation 18–24 Nov, test 25 Nov – 8 Dec
   step, or a model with more inputs, should fix that.
 - This is the bar for the first real model: AUC above 0.744 and 0.788,
   more uncertainty removed, and better calibration.
+
+## 2026-12-09: gradient-boosted trees (scikit-learn)
+
+`uv run db-model-trees` (about 2 minutes for both). scikit-learn's
+`HistGradientBoostingClassifier` over every column in `FEATURES`
+(D30): learning rate 0.1, up to 63 leaves per tree, at least 200 stops
+per leaf, early stopping on the validation days (43 rounds for arrivals,
+57 for departures). D22's calibration (one temperature, one bias per
+band) is fitted on the validation days too. Same split as the baseline.
+
+| Test days | Arrivals | Departures |
+|---|---|---|
+| AUC, late or not (baseline → trees) | 0.744 → **0.754** | 0.788 → **0.800** |
+| Uncertainty removed (baseline → trees) | 9.0% → **11.5%** | 11.9% → **15.2%** |
+| Log loss, bits | 1.609 → 1.566 | 1.359 → 1.308 |
+| Brier score, late or not | 0.203 → 0.198 | 0.172 → 0.164 |
+
+- **Better than the baseline on every score, but not by much in AUC.**
+  With the features we have, most of the information is already in the
+  train's own record: an ICE that is often late in the evening rush shows
+  that in its last 28 days, so operator, hour and the rest mostly repeat
+  it. The trees add about one point of AUC and a quarter more uncertainty
+  removed. Features we don't have yet (weather forecasts, holidays,
+  F17-F22) might add more.
+- **Much better calibrated.** Safest tenth of arrivals: predicted 10%,
+  observed 9% (baseline: 18% vs 10%). Riskiest tenth: 80% vs 81%
+  (baseline: 72% vs 80%). In between, the trees run about 3 points too
+  high: the test days were less late than the validation week (42% vs
+  the 44% predicted on average). That is the drift D22's weekly re-fit of
+  the calibration is meant to follow.
+- **Calibration helps a little:** temperature 1.11 (the raw trees were
+  slightly overconfident) and negative biases on every late band.
+- **What it relies on** (shuffling one group of features at a time on
+  50k test stops; drop in AUC):
+
+  | Group | Arrivals | Departures |
+  |---|---|---|
+  | Train history | 0.049 | 0.033 |
+  | Weekday and hour | 0.024 | 0.019 |
+  | Operator and category | 0.021 | 0.021 |
+  | Position on the trip | 0.016 | 0.042 |
+  | Route history | 0.010 | 0.008 |
+  | Station | 0.008 | 0.006 |
+  | Trains that hour, coupled, station history | ~0 | ~0 |
+
+  Weekday and hour, which scored almost nothing on their own in the EDA,
+  are the second most useful group for arrivals here: they matter in
+  combination with the other features. Station history adds nothing the
+  rest doesn't already say.
+- **Per category, the model is too pessimistic for some regional
+  operators** on the test days: SBH predicted 40% late, observed 25%;
+  NWB 51% vs 40%; ERB 50% vs 42%; OE 26% vs 19%. These include the
+  operators whose forecasts often sit at exactly 0 (D27's open
+  question), so their "on time" may be less trustworthy than it looks,
+  or their lateness changed between the weeks. Not decided yet.

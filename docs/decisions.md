@@ -644,3 +644,22 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   arrivals and 0.788 for departures, removing 9.0% and 11.9% of the
   uncertainty, but it hedges: its safest tenth of arrivals was predicted
   18% late and was 10%.
+
+## D30. The first model is scikit-learn's gradient-boosted trees
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** D22's calibration plan used LightGBM as its example.
+  LightGBM needs `libomp` from Homebrew on macOS; scikit-learn's
+  `HistGradientBoostingClassifier` is the same kind of model (histogram
+  gradient boosting), installs with uv alone, handles text columns as
+  categories, takes a separate validation set for early stopping, and
+  gives raw per-band scores (`decision_function`) for D22's calibration.
+- **Decision:** the first model is `HistGradientBoostingClassifier` over
+  the six bands (`db_model.trees`), with D22's temperature-and-bias
+  calibration fitted on the validation days. Revisit LightGBM only if
+  training gets slow or we need something it has and scikit-learn
+  doesn't.
+- **First result (2026-12-09, [model.md](model.md)):** AUC 0.754 for
+  arrivals and 0.800 for departures (baseline 0.744 and 0.788), 11.5% and
+  15.2% of uncertainty removed (baseline 9.0% and 11.9%), and much better
+  calibrated than the baseline.
