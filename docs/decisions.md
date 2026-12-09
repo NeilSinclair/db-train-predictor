@@ -543,3 +543,36 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
     (mostly rail replacement) and operators whose "on time" can't be
     trusted get left out or flagged.
   - D23's note about extra `stop_changes` rows no longer applies.
+
+## D27. What the first EDA settles for the model
+- **Date:** 2026-12-09
+- **Status:** Accepted (operators: Open until the model's calibration is
+  checked)
+- **Context:** The first EDA ([eda.md](eda.md)) on 21 Oct – 8 Dec 2026:
+  822,602 arrivals and 822,506 departures.
+- **Decided:**
+  - **Bands stay (D22's open check).** Grouped by a train's own 28-day
+    average delay, outcomes still spread widely (worst tenth: median
+    15 min, 90th percentile 57 min, 10th percentile 1 min), so a single
+    number describes them badly.
+  - **Label:** the last forecast, as D26 assumes. At the moment of
+    arrival, DB's forecast was within 2 minutes of it for 97.2% of
+    arrivals. Early counts as on time (only 0.8–3.6% are over a minute
+    early).
+  - **Left out of training:** buses; stops with neither a forecast nor a
+    cancellation (0.2%); stops cancelled before their service day (16% of
+    cancellations; the app shows these as cancelled instead of
+    predicting); stops in an `rchg_gaps` gap at their station (D26); stops
+    planned 23:00 UTC 24 Oct – 03:00 UTC 25 Oct 2026 (clock change, 58
+    stops with hour-sized errors).
+  - **First features:** the train's and the route's past 7 and 28 days
+    (F3, F4), operator and category (F1, F2), position in the trip (F5,
+    F6), planned stop time (F10), the station and its past (F11), route
+    cancellations (F21), and the cheap time features (F14, F15). Dropped
+    for now: network-wide lateness (F19; scores below zero with seven
+    weeks), construction notices as stored (F23; no signal), and
+    diversions (F25; only the final route is stored, so it leaks).
+- **Open:** whether some operators' "on time" can be trusted. Their
+  forecasts sit at exactly 0 minutes far more often (CB 63%, MRB 57%,
+  against 13% for ICE), but all show some live deviations. Kept for now;
+  decide from the model's calibration per operator.

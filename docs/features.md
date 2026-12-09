@@ -97,6 +97,26 @@ predict arrivals there, not at small stations along the way.
 | F25 | Train diverted (changed path) | Diversions add minutes and skip stops | Stored since 2026-10-21 (`changed_route_before`, `changed_route_after`, D23) |
 | F26 | Strike announced | Strikes are announced days ahead | Later (a hand-kept list; news archives keep the dates) |
 
+## EDA results (2026-12-09)
+
+Tested on 21 Oct – 8 Dec 2026, each feature on its own; details and
+numbers in [eda.md](eda.md), decisions in D27.
+
+- **Strongest:** F3 (this train's past 28 days: 8.5% lower log loss for
+  arrivals, 12.1% for departures) and F4 (route: 8.5% and 11.2%). 28 days
+  beats 7.
+- **Useful:** F2 operator, F1 category, F5 minutes since the trip
+  started, F10 planned stop time and F6 stops before (mainly for
+  departures), F11 station, F21 route cancellations.
+- **Weak alone, kept as cheap inputs:** F14 weekday, F15 hour, F12
+  trains that hour, F7 trip length, F9 coupled.
+- **Dropped for now:** F19 network-wide lateness (worse than nothing with
+  seven weeks), F23 construction notices as stored (no signal: long-running
+  station-wide notices), F25 diversions (only the final route is stored
+  since D26, so it leaks same-day changes).
+- **F24** cancellations known before the service day aren't a feature:
+  those stops are left out and shown as cancelled.
+
 ## Open questions for later
 
 - Can `/plan` return tomorrow's hours? Making a prediction needs tomorrow's

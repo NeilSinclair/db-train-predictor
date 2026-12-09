@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delay EDA, first pass</title>
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --text: #1d1f23;
+    --muted: #5d6370;
+    --border: #e3e1dc;
+    --accent: #b5172f;
+    --code-bg: #f2f0eb;
+    --row-alt: #f7f6f2;
+    --b-ontime: #3f8f6b;
+    --b-6: #e7b542;
+    --b-15: #e07b39;
+    --b-30: #c8442f;
+    --b-60: #8e1f2a;
+    --b-cancel: #8a8f99;
+    --bar: #3a6ea5;
+    --bar-neg: #b8bcc4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15171b;
+      --surface: #1d2026;
+      --text: #e7e8ea;
+      --muted: #a3a8b3;
+      --border: #2f333b;
+      --accent: #ff6b7d;
+      --code-bg: #262a31;
+      --row-alt: #22252c;
+      --b-ontime: #5cb08a;
+      --b-6: #e9c15e;
+      --b-15: #ec9156;
+      --b-30: #e0604b;
+      --b-60: #c23a46;
+      --b-cancel: #7c818b;
+      --bar: #6c9fd6;
+      --bar-neg: #555a64;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15171b;
+    --surface: #1d2026;
+    --text: #e7e8ea;
+    --muted: #a3a8b3;
+    --border: #2f333b;
+    --accent: #ff6b7d;
+    --code-bg: #262a31;
+    --row-alt: #22252c;
+    --b-ontime: #5cb08a;
+    --b-6: #e9c15e;
+    --b-15: #ec9156;
+    --b-30: #e0604b;
+    --b-60: #c23a46;
+    --b-cancel: #7c818b;
+    --bar: #6c9fd6;
+    --bar-neg: #555a64;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 48px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+  nav {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    font-size: 14px;
+  }
+  nav .label {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  nav ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
+  nav li a {
+    display: block;
+    padding: 5px 0 5px 14px;
+    margin-left: -2px;
+    border-left: 2px solid transparent;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  nav li a:hover { color: var(--text); border-left-color: var(--accent); }
+  main { min-width: 0; }
+  header { margin-bottom: 32px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: 0.02em; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 6px 0 12px; letter-spacing: -0.01em; }
+  .lede { color: var(--muted); font-size: 17px; margin: 0; max-width: 62ch; }
+  h2 {
+    font-size: 23px;
+    margin: 56px 0 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 20px;
+  }
+  h3 { font-size: 17px; margin: 28px 0 8px; }
+  p, li { max-width: 72ch; }
+  a { color: var(--accent); }
+  code {
+    font: 0.88em/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg);
+    padding: 14px 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  pre code { background: none; padding: 0; }
+  .takeaways {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 12px;
+    margin: 24px 0 8px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .card .num { font-size: 26px; font-weight: 700; line-height: 1.2; }
+  .card .what { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .table-wrap { overflow-x: auto; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; background: var(--surface); }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  tbody tr:nth-child(even) { background: var(--row-alt); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .callout {
+    border-left: 3px solid var(--accent);
+    background: var(--surface);
+    padding: 10px 16px;
+    margin: 16px 0;
+    border-radius: 0 8px 8px 0;
+  }
+  .callout p { margin: 6px 0; }
+
+  /* Stacked band bars */
+  .stack-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; margin: 10px 0; }
+  .stack-row .who { font-size: 14px; font-weight: 600; }
+  .stack { display: flex; height: 30px; border-radius: 6px; overflow: hidden; }
+  .stack span {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 8px 0 4px 108px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .c-ontime { background: var(--b-ontime); }
+  .c-6 { background: var(--b-6); }
+  .c-15 { background: var(--b-15); }
+  .c-30 { background: var(--b-30); }
+  .c-60 { background: var(--b-60); }
+  .c-cancel { background: var(--b-cancel); }
+  .c-6, .c-6 span { color: #1d1f23 !important; }
+
+  /* Feature score bars */
+  .scores { width: 100%; font-size: 14px; }
+  .scores .head, .scores .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .scores .head { color: var(--muted); font-size: 13px; font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .bar b { display: block; height: 12px; border-radius: 3px; background: var(--bar); flex: none; }
+  .bar.neg b { background: var(--bar-neg); }
+  .bar small { color: var(--muted); font-size: 13px; }
+
+  /* Spread strips for bands vs number */
+  .strip { position: relative; height: 26px; margin: 4px 0; }
+  .strip .axis { position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--border); }
+  .strip .range { position: absolute; top: 9px; height: 8px; border-radius: 4px; background: var(--bar); opacity: 0.35; }
+  .strip .iqr { position: absolute; top: 6px; height: 14px; border-radius: 4px; background: var(--bar); opacity: 0.75; }
+  .strip .med { position: absolute; top: 2px; width: 3px; height: 22px; background: var(--text); border-radius: 2px; }
+  .ticks { position: relative; height: 18px; font-size: 12px; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+
+  footer { margin-top: 64px; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 24px 16px 64px; }
+    nav { position: static; }
+    nav ol { display: flex; flex-wrap: wrap; gap: 4px 14px; border-left: none; }
+    nav li a { padding: 2px 0; border-left: none; margin-left: 0; }
+    h1 { font-size: 27px; }
+    .legend { margin-left: 0; }
+    .stack-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .scores .head, .scores .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav aria-label="Contents">
+    <div class="label">Contents</div>
+    <ol>
+      <li><a href="#summary">Summary</a></li>
+      <li><a href="#data">Data</a></li>
+      <li><a href="#labels">The labels</a></li>
+      <li><a href="#target">The target: bands</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#problems">Data problems found</a></li>
+      <li><a href="#rerun">How to rerun</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header>
+      <div class="eyebrow">DB train delay predictor · EDA</div>
+      <h1>Exploratory data analysis: first pass</h1>
+      <p class="lede">First pass, 9 December 2026, on seven weeks of data. What it found, and what it
+        settles for the model (decision D27). The feature hypotheses it tests are in
+        <code>docs/features.md</code>.</p>
+    </header>
+
+    <section id="summary">
+      <div class="takeaways">
+        <div class="card"><div class="num">97.2%</div><div class="what">of arrivals: DB's forecast at the moment of arrival was within 2 min of our final value. The last forecast works as the actual time.</div></div>
+        <div class="card"><div class="num">Bands</div><div class="what">confirmed over a single number: even trains with the same track record vary widely.</div></div>
+        <div class="card"><div class="num">8–12%</div><div class="what">lower log loss from the strongest single features: the train's own last 28 days, and its route.</div></div>
+        <div class="card"><div class="num">58 stops</div><div class="what">an hour off on the clock-change night: a parser bug to fix before October 2027.</div></div>
+      </div>
+    </section>
+
+    <h2 id="data">Data</h2>
+    <ul>
+      <li><strong>Source:</strong> the nightly backup copy of 9 Dec 2026, 02:38 UTC (schema version 3, before D26), never the live database.</li>
+      <li><strong>Window:</strong> German local dates 21 Oct – 8 Dec 2026 (49 days). 20 Oct was a partial first day, and operators are stored only from 21 Oct (D23).</li>
+      <li><strong>Left out:</strong> buses (mostly rail replacement), and the 0.2% of stops with no forecast and no cancellation.</li>
+      <li><strong>Size:</strong> 822,602 arrivals and 822,506 departures at our 61 stations.</li>
+      <li><strong>Update history:</strong> 1–7 Dec only (1.48M rows), to check the labels.</li>
+    </ul>
+
+    <h2 id="labels">The labels</h2>
+
+    <h3>The final forecast works as the actual time</h3>
+    <p>DB's API has no actual times (D26). Comparing the forecast DB showed at the moment of arrival with our final value, 1–7 Dec:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th></th><th class="n">Within 2 min of final</th><th class="n">Same "6+ late or not"</th></tr></thead>
+        <tbody>
+          <tr><td>Forecast shown at the arrival time</td><td class="n">97.2%</td><td class="n">97.7%</td></tr>
+          <tr><td>Forecast shown 15 min before</td><td class="n">72.3%</td><td class="n"></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Where the final moved after the arrival time (2.8%), it was usually a few minutes later (median +3): DB catching up with what happened, not noise.</p>
+
+    <h3>Early arrivals are rare</h3>
+    <p>3.6% of ICE and 0.8% of RB arrivals are more than a minute early, and the 1st percentile is −5 min. Counting early as on time (D22, D25) loses little.</p>
+
+    <h3>Some operators' forecasts rarely move</h3>
+    <p>Share of arrivals exactly on time (0 min), against 13% for ICE:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Category, operator</th><th class="n">Exactly 0 min</th><th class="n">1–5 min</th><th class="n">6+ late</th></tr></thead>
+        <tbody>
+          <tr><td>CB (České dráhy)</td><td class="n">63%</td><td class="n">33%</td><td class="n">3%</td></tr>
+          <tr><td>RE / RB, DB Regio <code>800165</code></td><td class="n">60–61%</td><td class="n">26–28%</td><td class="n">6–9%</td></tr>
+          <tr><td>MRB (<code>CXRE</code>)</td><td class="n">57%</td><td class="n">30%</td><td class="n">10%</td></tr>
+          <tr><td>BRB, NBE, OE, ENO</td><td class="n">35–39%</td><td class="n">37–49%</td><td class="n">12–23%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>It's a gradient, not a split: every operator shows 1–5 minute deviations, so all are at least partly tracked. None is left out for now; per-operator calibration of the model will show whether their "on time" can be trusted.</p>
+
+    <div class="callout">
+      <p><strong>Our late shares look high.</strong> 6+ minutes late or more, among arrivals that ran: ICE about 55% (median 7 min), IC 57%, RE 39%, RB 27%. Our stations are big hubs where delays build up, and the shares are steady week to week, but they're above what DB publishes for its network. To be checked against DB's monthly punctuality figures for Oct–Nov 2026.</p>
+    </div>
+
+    <h2 id="target">The target: bands</h2>
+
+    <div class="stack-row">
+      <div class="who">Arrivals</div>
+      <div class="stack" role="img" aria-label="Arrivals: on time 56.6%, 6 to 15 minutes 21.0%, 15 to 30 10.6%, 30 to 60 5.2%, 60 plus 1.7%, cancelled 5.0%">
+        <span class="c-ontime" style="width:56.6%">56.6%</span>
+        <span class="c-6" style="width:21.0%">21.0%</span>
+        <span class="c-15" style="width:10.6%">10.6%</span>
+        <span class="c-30" style="width:5.2%">5.2</span>
+        <span class="c-60" style="width:1.7%"></span>
+        <span class="c-cancel" style="width:5.0%">5.0</span>
+      </div>
+    </div>
+    <div class="stack-row">
+      <div class="who">Departures</div>
+      <div class="stack" role="img" aria-label="Departures: on time 66.3%, 6 to 15 minutes 15.2%, 15 to 30 8.0%, 30 to 60 4.1%, 60 plus 1.3%, cancelled 4.9%">
+        <span class="c-ontime" style="width:66.3%">66.3%</span>
+        <span class="c-6" style="width:15.2%">15.2%</span>
+        <span class="c-15" style="width:8.0%">8.0%</span>
+        <span class="c-30" style="width:4.1%">4.1</span>
+        <span class="c-60" style="width:1.3%"></span>
+        <span class="c-cancel" style="width:4.9%">4.9</span>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="c-ontime"></i>on time (under 6 min)</span>
+      <span><i class="c-6"></i>6–15</span>
+      <span><i class="c-15"></i>15–30</span>
+      <span><i class="c-30"></i>30–60</span>
+      <span><i class="c-60"></i>60+</span>
+      <span><i class="c-cancel"></i>cancelled</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Band</th><th class="n">Arrivals</th><th class="n">Departures</th></tr></thead>
+        <tbody>
+          <tr><td>on time (under 6 min)</td><td class="n">56.6%</td><td class="n">66.3%</td></tr>
+          <tr><td>6–15</td><td class="n">21.0%</td><td class="n">15.2%</td></tr>
+          <tr><td>15–30</td><td class="n">10.6%</td><td class="n">8.0%</td></tr>
+          <tr><td>30–60</td><td class="n">5.2%</td><td class="n">4.1%</td></tr>
+          <tr><td>60+</td><td class="n">1.7%</td><td class="n">1.3%</td></tr>
+          <tr><td>cancelled</td><td class="n">5.0%</td><td class="n">4.9%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Departures are more often on time, since many trains start or turn around at our hubs.</p>
+
+    <h3>Bands, not one number (D22 confirmed)</h3>
+    <p>Even grouped by the train's own average delay over the past 28 days, outcomes stay spread out. Arrivals, 25 Nov – 8 Dec; the bar spans the 10th to 90th percentile of actual delay, the darker part the middle half, and the line marks the median.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Train's 28-day mean delay</th><th style="min-width:260px">Actual delay, 0–60 min</th><th class="n">10 / 25 / 50 / 75 / 90th pct</th><th class="n">Late or cancelled</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>under 2 min (lowest tenth)</td>
+            <td>
+              <div class="strip" role="img" aria-label="10th percentile 0, median 0, 90th percentile 5 minutes">
+                <div class="axis"></div>
+                <div class="range" style="left:0%;width:8.33%"></div>
+                <div class="iqr" style="left:0%;width:3.33%"></div>
+                <div class="med" style="left:0%"></div>
+              </div>
+            </td>
+            <td class="n">0 / 0 / 0 / 2 / 5</td><td class="n">9%</td>
+          </tr>
+          <tr>
+            <td>7–8.6 min (middle)</td>
+            <td>
+              <div class="strip" role="img" aria-label="10th percentile 0, median 4, 90th percentile 18 minutes">
+                <div class="axis"></div>
+                <div class="range" style="left:0%;width:30%"></div>
+                <div class="iqr" style="left:1.67%;width:13.33%"></div>
+                <div class="med" style="left:6.67%"></div>
+              </div>
+            </td>
+            <td class="n">0 / 1 / 4 / 9 / 18</td><td class="n">42%</td>
+          </tr>
+          <tr>
+            <td>over 18.6 min (highest tenth)</td>
+            <td>
+              <div class="strip" role="img" aria-label="10th percentile 1, median 15, 90th percentile 57 minutes">
+                <div class="axis"></div>
+                <div class="range" style="left:1.67%;width:93.33%"></div>
+                <div class="iqr" style="left:8.33%;width:45%"></div>
+                <div class="med" style="left:25%"></div>
+              </div>
+            </td>
+            <td class="n">1 / 5 / 15 / 32 / 57</td><td class="n">75%</td>
+          </tr>
+          <tr>
+            <td></td>
+            <td><div class="ticks"><span style="left:0%">0</span><span style="left:25%">15</span><span style="left:50%">30</span><span style="left:75%">45</span><span style="left:100%">60 min</span></div></td>
+            <td></td><td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>For the worst trains, "15 minutes" would hide that one in ten is over 57 minutes late and one in ten is almost on time. A probability per band says that; a single number can't.</p>
+
+    <div class="callout">
+      <p><strong>Cancellations known a day ahead:</strong> 16% of cancelled arrivals were cancelled before their service day. Those aren't predictions: the app should say "cancelled", and training should leave them out.</p>
+    </div>
+
+    <h2 id="features">Features</h2>
+    <h3>How the features were scored</h3>
+    <p>Each feature was checked on its own, by asking whether knowing it helps you guess if a train will be late. Take the operator (made-up numbers):</p>
+    <ul>
+      <li><strong>Knowing nothing</strong>, all you can say is "about 43% of trains are late, so this one has a 43% chance".</li>
+      <li><strong>Knowing the operator</strong>, you use each operator's own record from the earlier weeks (21 Oct – 24 Nov). An Operator A train gets its 25%, and an Operator B train gets its 60%:
+        <table>
+          <thead><tr><th>Operator</th><th>Share late in the past</th></tr></thead>
+          <tbody><tr><td>Operator A</td><td>25%</td></tr><tr><td>Operator B</td><td>60%</td></tr></tbody>
+        </table>
+      </li>
+      <li><strong>The check:</strong> on the last two weeks (25 Nov – 8 Dec), which weren't used for those percentages, see which guesses came closer to what happened: the plain 43%, or the per-operator ones. If the operators' trains all behave alike, the per-operator guesses are no better and the feature is useless. If Operator B really is worse, they're clearly better and the feature is useful.</li>
+    </ul>
+    <p>The <strong>score</strong> is how much better the guesses got. The check uses the six bands rather than just late or not, and numbers (like minutes since the trip started) are first split into ten equal-sized groups.</p>
+    <p>Technically, the score is the drop in log loss: the average of minus the log of the probability given to the band that happened, which is lower when the guesses are better. 0% means the feature tells us nothing, and "below 0" means it made the guesses worse.</p>
+    <p>This isn't a model. It's a quick screen of which columns carry signal at all. It can't show what a feature adds on top of the others (train and route largely say the same thing), or how features combine. That's the model's job, but a feature that scores zero alone rarely helps much.</p>
+    <h3>Scores</h3>
+
+    <div class="scores" role="table" aria-label="Drop in log loss per feature, arrivals and departures">
+      <div class="head" role="row"><span role="columnheader">Feature</span><span role="columnheader">Arrivals</span><span role="columnheader">Departures</span></div>
+      <div class="row" role="row"><span role="cell">F3 this train at this station, share late, past 28 days</span><span class="bar" role="cell"><b style="width:calc(8.5 * 8px)"></b>8.5%</span><span class="bar" role="cell"><b style="width:calc(12.1 * 8px)"></b>12.1%</span></div>
+      <div class="row" role="row"><span role="cell">F3 same, mean delay, past 28 days</span><span class="bar" role="cell"><b style="width:calc(8.3 * 8px)"></b>8.3%</span><span class="bar" role="cell"><b style="width:calc(11.7 * 8px)"></b>11.7%</span></div>
+      <div class="row" role="row"><span role="cell">F4 route (first → last station)</span><span class="bar" role="cell"><b style="width:calc(8.5 * 8px)"></b>8.5%</span><span class="bar" role="cell"><b style="width:calc(11.2 * 8px)"></b>11.2%</span></div>
+      <div class="row" role="row"><span role="cell">F4 route, share late, past 28 days</span><span class="bar" role="cell"><b style="width:calc(7.0 * 8px)"></b>7.0%</span><span class="bar" role="cell"><b style="width:calc(10.2 * 8px)"></b>10.2%</span></div>
+      <div class="row" role="row"><span role="cell">F3 / F4 same, past 7 days</span><span class="bar" role="cell"><b style="width:calc(7.1 * 8px)"></b>6.6–7.1%</span><span class="bar" role="cell"><b style="width:calc(10.2 * 8px)"></b>9.3–10.2%</span></div>
+      <div class="row" role="row"><span role="cell">F2 operator</span><span class="bar" role="cell"><b style="width:calc(5.6 * 8px)"></b>5.6%</span><span class="bar" role="cell"><b style="width:calc(8.0 * 8px)"></b>8.0%</span></div>
+      <div class="row" role="row"><span role="cell">F5 planned minutes since the trip started</span><span class="bar" role="cell"><b style="width:calc(4.2 * 8px)"></b>4.2%</span><span class="bar" role="cell"><b style="width:calc(8.1 * 8px)"></b>8.1%</span></div>
+      <div class="row" role="row"><span role="cell">F1 category</span><span class="bar" role="cell"><b style="width:calc(4.2 * 8px)"></b>4.2%</span><span class="bar" role="cell"><b style="width:calc(6.2 * 8px)"></b>6.2%</span></div>
+      <div class="row" role="row"><span role="cell">F10 planned stop time</span><span class="bar" role="cell"><b style="width:calc(0.6 * 8px)"></b>0.6%</span><span class="bar" role="cell"><b style="width:calc(5.9 * 8px)"></b>5.9%</span></div>
+      <div class="row" role="row"><span role="cell">F6 stops before this one</span><span class="bar" role="cell"><b style="width:calc(0.5 * 8px)"></b>0.5%</span><span class="bar" role="cell"><b style="width:calc(5.2 * 8px)"></b>5.2%</span></div>
+      <div class="row" role="row"><span role="cell">First, in-between or last stop</span><span class="bar" role="cell"><b style="width:calc(0.5 * 8px)"></b>0.5%</span><span class="bar" role="cell"><b style="width:calc(5.3 * 8px)"></b>5.3%</span></div>
+      <div class="row" role="row"><span role="cell">Stops after this one</span><span class="bar" role="cell"><b style="width:calc(0.4 * 8px)"></b>0.4%</span><span class="bar" role="cell"><b style="width:calc(1.6 * 8px)"></b>1.6%</span></div>
+      <div class="row" role="row"><span role="cell">Station (which one)</span><span class="bar" role="cell"><b style="width:calc(2.6 * 8px)"></b>2.6%</span><span class="bar" role="cell"><b style="width:calc(3.8 * 8px)"></b>3.8%</span></div>
+      <div class="row" role="row"><span role="cell">F11 station, share late, past 7–28 days</span><span class="bar" role="cell"><b style="width:calc(2.2 * 8px)"></b>2.1–2.2%</span><span class="bar" role="cell"><b style="width:calc(3.5 * 8px)"></b>3.5%</span></div>
+      <div class="row" role="row"><span role="cell">State, and its share late</span><span class="bar" role="cell"><b style="width:calc(1.8 * 8px)"></b>1.6–1.8%</span><span class="bar" role="cell"><b style="width:calc(3.0 * 8px)"></b>2.6–3.0%</span></div>
+      <div class="row" role="row"><span role="cell">F21 route cancellations, past 28 days</span><span class="bar" role="cell"><b style="width:calc(2.0 * 8px)"></b>2.0%</span><span class="bar" role="cell"><b style="width:calc(2.9 * 8px)"></b>2.9%</span></div>
+      <div class="row" role="row"><span role="cell">F24 cancelled before the service day</span><span class="bar" role="cell"><b style="width:calc(1.9 * 8px)"></b>1.9%</span><span class="bar" role="cell"><b style="width:calc(2.1 * 8px)"></b>2.1%</span></div>
+      <div class="row" role="row"><span role="cell">F15 hour, F14 weekday, F12 trains that hour, F7 trip length</span><span class="bar" role="cell"><b style="width:calc(0.6 * 8px)"></b>0.4–0.6%</span><span class="bar" role="cell"><b style="width:calc(0.7 * 8px)"></b>0.3–0.7%</span></div>
+      <div class="row" role="row"><span role="cell">F9 coupled</span><span class="bar" role="cell"><b style="width:calc(0.2 * 8px)"></b>0.2%</span><span class="bar" role="cell"><b style="width:calc(0.2 * 8px)"></b>0.2%</span></div>
+      <div class="row" role="row"><span role="cell">F23 construction notice known a day ahead</span><span class="bar" role="cell"><b style="width:0"></b>0.0%</span><span class="bar" role="cell"><b style="width:0"></b>0.0%</span></div>
+      <div class="row" role="row"><span role="cell">F19 whole network, share late, past 1–28 days</span><span class="bar neg" role="cell"><b style="width:6px"></b><small>below 0</small></span><span class="bar neg" role="cell"><b style="width:6px"></b><small>below 0</small></span></div>
+    </div>
+
+    <h3>What this says</h3>
+    <ul>
+      <li><strong>A train's own track record is the best evidence</strong>, then its route (F3, F4). 28 days beats 7 days, so longer memory helps; with more data, test longer windows.</li>
+      <li><strong>Where the train is on its journey matters</strong>, especially for departures: delay builds up along the route (F5, F6), and a long planned stop lets a late train catch up (F10). For departures, F6 mostly marks the first station; see below.</li>
+      <li><strong>Operator and category</strong> carry a lot (F1, F2).</li>
+      <li><strong>Time of day and weekday carry little</strong> on their own. Keep them as cheap model inputs; they may matter in combination.</li>
+      <li><strong>Network-wide lateness (F19) is worse than nothing</strong> with seven weeks: each value covers only a few days, so it learns those days' noise. Drop it for now; revisit with a year of data, for seasons.</li>
+      <li><strong>Construction notices (F23) say nothing as stored.</strong> 8.4% of arrivals carry one known a day ahead, but they're long-running notices for the whole station (409 distinct, median validity 29 days), not about the train. A notice on the route, or one starting that day, might still matter; not tested.</li>
+      <li><strong>Diversions (F25) can't be a day-ahead feature as stored:</strong> only the final route is kept (D26), with no time, so most are same-day changes. Planned diversions are already in the planned route.</li>
+    </ul>
+
+    <h3>Why position matters more for departures</h3>
+    <p>At a station in between, a train's arrival and departure delays move together: correlation 0.96, and they agree on late or not 93% of the time. The difference comes from the ends of the route, where only one of the two exists:</p>
+    <table>
+      <thead><tr><th></th><th>Departures on time</th><th>Arrivals on time</th></tr></thead>
+      <tbody>
+        <tr><td>First station</td><td>83% (355k)</td><td>—</td></tr>
+        <tr><td>Stations in between</td><td>54%</td><td>53%</td></tr>
+        <tr><td>Last station</td><td>—</td><td>61% (355k)</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>Departures:</strong> 43% of them leave from the first station, and most of those leave on time because the train hasn't picked up any delay yet. "0 stops before" picks out that whole group, so F6 scores 5.2%; a first / in-between / last flag scores the same (5.3%). F6 is mostly that flag.</li>
+      <li><strong>Arrivals:</strong> the special group is the last station, which is on time more often (61% vs 53%), maybe because the timetable has slack before the end (not checked). F6 can't see it, as it counts stops already made. Stops after this one, or the flag, can see it, but they score only 0.4–0.5%: the gap is too small to say much.</li>
+      <li><strong>Minutes since the trip started (F5) beats stop counts for arrivals</strong> (4.2% vs 0.5%). How long a train has been running says more than how many stops it has made, probably because long runs are mostly long-distance trains. F5 overlaps with category (F1) here.</li>
+    </ul>
+    <p>For the model: keep F5 and the first / in-between / last flag; stops before and stops after add little beyond them.</p>
+
+    <h2 id="problems">Data problems found</h2>
+    <ul>
+      <li><strong>Clock change, 25 Oct 2026:</strong> 58 stops (of 1.25M) have delays off by about an hour. Change entries from <code>/fchg</code> and <code>/rchg</code> carry no planned time, so a forecast in the repeated 02:00 hour is resolved against the fetch time, not the planned time as D14 intends. One fetch per station per local hour worked as designed. Leave out stops planned 23:00 UTC 24 Oct – 03:00 UTC 25 Oct; fix the parser before 31 Oct 2027 (to-do).</li>
+      <li><strong>Messages flagged as deleted</strong> (<code>del</code>): can't be checked from stored data, since the flag isn't stored. Still open in the to-do list.</li>
+    </ul>
+
+    <h2 id="rerun">How to rerun</h2>
+<pre><code># On the VPS, per table (stations, plan_fetches, messages, stops, history):
+ssh neil@46.62.159.140 'docker run --rm -i --user 10001:10001 \
+    -v /var/lib/db-ml-backup:/b:ro --entrypoint python db-ml \
+    - /b/db_ml.sqlite stops' &lt; experiments/eda/extract.py &gt; data/eda/stops.csv.gz
+
+uv run --group eda python experiments/eda/load.py      # into data/eda/eda.duckdb
+uv run --group eda python experiments/eda/features.py  # arrivals, departures
+uv run --group eda python experiments/eda/evaluate.py  # feature scores</code></pre>
+    <p>The extract is ~130 MB compressed; the DuckDB file ~260 MB.</p>
+
+    <footer>Generated from <code>docs/eda.md</code>, 9 December 2026. Decisions: D25, D26, D27 in <code>docs/decisions.md</code>.</footer>
+  </main>
+</div>
+</body>
+</html>

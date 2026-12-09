@@ -4,15 +4,14 @@ What's left to build, plus findings from the code review of 2026-10-20.
 Tick items off as they're done; record any decisions they need in
 [decisions.md](decisions.md).
 
-**Where we left off (2026-10-21):** steps 1–4 are done: the collector
-runs 24/7 in Docker on the Hetzner VPS since 2026-10-20 ~20:52 (D16,
-[deployment.md](deployment.md)); restarts are cheap since D18. The model
-target and feature hypotheses are written down (D22,
-[features.md](features.md)), and the collector stores everything they
-need (D23). Nightly backups to the Hetzner Storage Box run since
-2026-10-21 (D24). The prediction API will run locally in Docker for now
-(D20). **Next:** keep collecting until EDA in mid-November; meanwhile the
-checks under "After it has run for a while".
+**Where we left off (2026-12-09):** the collector has run 24/7 on the
+Hetzner VPS since 2026-10-20 (D16, [deployment.md](deployment.md)), with
+nightly backups (D24). Since D26 it keeps only each stop's latest state and
+records `/rchg` gaps. The model predicts the departure at the boarding
+station and the arrival at the alighting station, in delay bands (D22,
+D25). The first EDA is done ([eda.md](eda.md), D27): bands confirmed,
+labels checked, first feature set chosen. **Next:** set up training
+(D19) and build the first model.
 
 ## Done 2026-10-20 (from the code review)
 
@@ -114,33 +113,46 @@ doesn't keep these, so each day without them is lost:
 **Only each stop's latest state (D26, 2026-12-09):**
 - [x] `save_changes` stops writing `stop_changes`; migration 4 records
   `/rchg` gaps (`rchg_polls`, `rchg_gaps`). Tests updated and added.
-- [ ] Deploy to the VPS (`git pull`, `docker compose up -d --build`;
+- [x] Deploy to the VPS (`git pull`, `docker compose up -d --build`;
   migration 4 runs at startup). Check the summary line shows `0 gaps`.
+  Deployed 2026-12-09 09:45 UTC; schema version 4, 0 gaps, and no
+  `stop_changes` rows after the restart.
 - [ ] A week after the deploy, measure growth again and redo the disk
   runway sum.
 - [ ] After EDA has used it, drop `stop_changes` and `VACUUM` to reclaim
   the space. `VACUUM` needs free space about the size of the database
   and blocks the collector while it runs, so stop the collector first.
   Update `deploy/backup/db-ml-backup-check.sh`, which counts its rows.
-- [ ] **Clock change, night of 24/25 Oct 2026:** check that night's data
+- [x] **Clock change, night of 24/25 Oct 2026:** check that night's data
   against the rules in D14 (forecasts in the repeated 02:00 hour,
   departures after arrivals, one `/plan` fetch for local 02:00).
+  **Checked 2026-12-09:** plan fetches and departure order are fine; 58
+  forecasts are an hour off (see "Clock-change parsing" below).
 - [ ] The deleted-message (`del`) check from step 3's list, on real data.
 
 ### Later
-- [ ] **EDA, about mid-November 2026** (four weeks of data): test the
+- [x] **EDA, about mid-November 2026** (four weeks of data): test the
   feature hypotheses in [features.md](features.md); check that stops with
   no changed time really ran on time; compare delay bands with a plain
   regression (D22).
-  - Per operator and category, how often forecasts never moved from the
-    planned time (D26): leave out or flag buses and operators without
-    live data.
-  - Use `stop_changes` (history until D26) to check that final forecasts
-    are stable, before the table is dropped.
-  - Leave out stops whose arrival or departure falls in an `rchg_gaps`
-    gap at their station.
-  - Both targets: departure at the boarding station and arrival at the
-    alighting station (D25).
+  **Done 2026-12-09:** first pass in [eda.md](eda.md), decisions in D27.
+  - [x] Per operator and category, how often forecasts never moved (D26).
+    A gradient, no operator clearly untracked; decide from calibration.
+  - [x] Final forecasts are stable (97.2% within 2 min at arrival), from
+    the `stop_changes` history of 1–7 Dec.
+  - [x] Both targets scored (D25). Bands confirmed over one number.
+  - [ ] Check our late shares (ICE ~55% 6+ late) against DB's published
+    monthly punctuality for Oct–Nov 2026; ours look high.
+  - [ ] Leave out stops in `rchg_gaps` gaps (D26) when building training
+    data; there are none before 9 Dec.
+- [ ] **Clock-change parsing:** a forecast in the repeated 02:00 hour from
+  `/fchg` or `/rchg` is resolved against the fetch time, because change
+  entries carry no planned time; 58 stops on 25 Oct 2026 are an hour off
+  (eda.md). Re-resolve against the stored planned time in `save_changes`,
+  with a test, before 31 Oct 2027.
+- [ ] Rebuild the EDA's band and past-window features with tests in the
+  `model/` package when training starts (D19); `experiments/eda/` is
+  throwaway analysis code.
 - [ ] Check whether `/plan` returns tomorrow's hours, and whether
   Open-Meteo keeps archived forecasts (features.md, open questions).
 - [x] Where the prediction API runs (D20): locally in Docker for now; the
