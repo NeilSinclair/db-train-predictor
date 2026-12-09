@@ -47,12 +47,15 @@ FEATURE_GROUPS = {
     "trains that hour": ["station_hour_trains"],
     "coupled": ["coupled"],
 }
+# Chosen on the validation days (``tune``, 2026-12-09, model.md): large
+# leaves, and a slower learning rate than the default 0.1.
 PARAMS = {
-    "learning_rate": 0.1,
+    "learning_rate": 0.05,
     "max_iter": 1000,
     "max_leaf_nodes": 63,
-    "min_samples_leaf": 200,
-    "l2_regularization": 1.0,
+    "min_samples_leaf": 3000,
+    "l2_regularization": 0.0,
+    "max_features": 1.0,
     "early_stopping": True,
     "n_iter_no_change": 20,
     "random_state": 0,

@@ -105,3 +105,49 @@ band) is fitted on the validation days too. Same split as the baseline.
   operators whose forecasts often sit at exactly 0 (D27's open
   question), so their "on time" may be less trustworthy than it looks,
   or their lateness changed between the weeks. Not decided yet.
+
+## 2026-12-09: tuned trees
+
+`uv run db-model-tune` tried 16 random settings per target (tree size,
+stops per leaf, regularisation, share of features per split), each
+trained on the training days and ranked on the validation days only.
+Rankings are saved to `data/model/tuning_<kind>.csv`.
+
+- **The settings barely matter.** For arrivals all 16 landed between
+  1.592 and 1.613 bits on the validation days (AUC 0.764-0.767);
+  departures between 1.313 and 1.330 (AUC 0.805-0.807). Large leaves (at
+  least 3,000 stops) did slightly better: the model gains from being
+  cautious.
+- **Every setting stopped after 40-60 rounds** at learning rate 0.1,
+  whatever the tree shape: what the training weeks teach only carries
+  over to the next week up to a point.
+- **Chosen:** 63 leaves, at least 3,000 stops per leaf, no extra
+  regularisation, all features, learning rate 0.05 (now
+  `trees.PARAMS`). The shape was within 0.001 bits of the best for both
+  targets; 0.05 beat 0.1 on the validation days (arrivals 1.592 → 1.586,
+  departures 1.314 → 1.310), and 0.02 added almost nothing for twice the
+  time. Training both takes about 3 minutes.
+
+Test days, scored once with the chosen settings:
+
+| Test days | Arrivals | Departures |
+|---|---|---|
+| AUC, late or not (baseline → first trees → tuned) | 0.744 → 0.754 → **0.758** | 0.788 → 0.800 → **0.803** |
+| Uncertainty removed | 9.0% → 11.5% → **12.1%** | 11.9% → 15.2% → **15.9%** |
+| Log loss, bits | 1.609 → 1.566 → 1.556 | 1.359 → 1.308 → 1.297 |
+| Brier score, late or not | 0.203 → 0.198 → 0.196 | 0.172 → 0.164 → 0.163 |
+
+- A small, real gain. The raw trees are less overconfident now
+  (calibration temperature 1.02-1.03, was 1.10-1.11).
+- Calibration looks as before: right at the ends (safest tenth of
+  arrivals 10% predicted vs 9% observed, riskiest 81% vs 82%), about 3
+  points too high in between, from the validation week being later than
+  the test days.
+- SBH, NWB, ERB and OE are still predicted too late (arrivals: SBH 40%
+  vs 25%, NWB 52% vs 40%); tuning doesn't touch that.
+- Feature groups rank as before: train history, then weekday and hour,
+  operator and category, position on the trip.
+- Better settings won't move these numbers much more. Bigger gains are
+  more likely from more data (the 28-day histories only fill up from
+  19 Nov), new information (weather forecasts, holidays, F17-F22), and
+  the operator question.
