@@ -34,6 +34,22 @@ GROUPS = {"train": "train_key", "route": "route", "station": "station_key"}
 # clock change of 25 Oct 2026: change entries carry no planned time, so a
 # forecast in the repeated hour was resolved against the fetch time (eda.md).
 BAD_PERIODS = [("2026-10-24 23:00:00+00", "2026-10-25 03:00:00+00")]
+# Column-name parts for the share of past runs in each band except
+# "cancelled", whose share is the ``cancel`` column.
+BAND_SLUGS = {"on time": "ontime", "6-15": "6_15", "15-30": "15_30", "30-60": "30_60", "60+": "60plus"}
+
+
+def band_share_columns(group: str, days: int) -> list[str]:
+    """Names one window's per-band shares, in ``BANDS`` order.
+
+    Args:
+        group: A key of ``GROUPS``.
+        days: One of ``WINDOWS``.
+
+    Returns:
+        Six column names; they sum to 1 where the group has past runs.
+    """
+    return [f"{group}_band_{slug}_{days}d" for slug in BAND_SLUGS.values()] + [f"{group}_cancel_{days}d"]
 
 
 def past_window_columns(group: str) -> list[str]:
@@ -45,7 +61,10 @@ def past_window_columns(group: str) -> list[str]:
     Returns:
         The column names, e.g. ``train_late_28d``.
     """
-    return [f"{group}_{stat}_{d}d" for d in WINDOWS for stat in ("runs", "late", "cancel", "delay")]
+    return [
+        c for d in WINDOWS
+        for c in [f"{group}_{stat}_{d}d" for stat in ("runs", "late", "delay")] + band_share_columns(group, d)
+    ]
 
 
 FEATURES = [
@@ -122,7 +141,8 @@ def build_events(conn: duckdb.DuckDBPyConnection, kind: str, lead_days: int = LE
             CREATE OR REPLACE TEMP TABLE daily_{group} AS
             SELECT {key} AS k, day, COUNT(*) AS n, SUM(late) AS n_late,
                    SUM({kind}_cancelled) AS n_cancel,
-                   SUM(capped_delay) AS sum_delay, COUNT(capped_delay) AS n_delay
+                   SUM(capped_delay) AS sum_delay, COUNT(capped_delay) AS n_delay,
+                   {", ".join(f"SUM((band = '{b}')::INT) AS n_{s}" for b, s in BAND_SLUGS.items())}
             FROM outcomes GROUP BY ALL
         """)
         frames = ", ".join(
@@ -134,7 +154,9 @@ def build_events(conn: duckdb.DuckDBPyConnection, kind: str, lead_days: int = LE
             f"""COALESCE(SUM(n) OVER w{d}, 0) AS {group}_runs_{d}d,
                 SUM(n_late) OVER w{d} / SUM(n) OVER w{d} AS {group}_late_{d}d,
                 SUM(n_cancel) OVER w{d} / SUM(n) OVER w{d} AS {group}_cancel_{d}d,
-                SUM(sum_delay) OVER w{d} / NULLIF(SUM(n_delay) OVER w{d}, 0) AS {group}_delay_{d}d"""
+                SUM(sum_delay) OVER w{d} / NULLIF(SUM(n_delay) OVER w{d}, 0) AS {group}_delay_{d}d,
+                {", ".join(f"SUM(n_{s}) OVER w{d} / SUM(n) OVER w{d} AS {group}_band_{s}_{d}d"
+                           for s in BAND_SLUGS.values())}"""
             for d in WINDOWS
         )
         conn.execute(f"""

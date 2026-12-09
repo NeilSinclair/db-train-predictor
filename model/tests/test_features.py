@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from conftest import EVA, iso, stop
-from db_model.features import FEATURES, build_events
+from db_model.features import FEATURES, band_share_columns, build_events
 
 DAY = "2026-11-20"
 
@@ -219,3 +219,14 @@ def test_unknown_kinds_are_refused(make_db):
     conn = make_db([stop()])
     with pytest.raises(ValueError):
         build_events(conn, "platform")
+
+
+def test_band_shares_of_past_runs_sum_to_one(make_db):
+    conn = make_db([
+        stop(stop_id="target"),
+        history("2026-11-18", 0), history("2026-11-17", 0), history("2026-11-16", 20),
+        history("2026-11-15", None, arrival_cancelled=1, arrival_cancelled_at=iso("2026-11-15", "08:00")),
+    ])
+    row = events(conn).loc["target"]
+    shares = [row[c] for c in band_share_columns("train", 7)]
+    assert shares == [0.5, 0, 0.25, 0, 0, 0.25]

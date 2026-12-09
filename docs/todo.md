@@ -12,8 +12,8 @@ station and the arrival at the alighting station, in delay bands (D22,
 D25). The first EDA is done ([eda.md](eda.md), D27): bands confirmed,
 labels checked, first feature set chosen. Training runs on the laptop
 from extracts of the backup (D28); the `model/` package has the extract,
-load and feature steps with tests. **Next:** train a baseline and the
-first model.
+load and feature steps with tests, and a baseline to beat (D29,
+[model.md](model.md)). **Next:** the first real model.
 
 ## Done 2026-10-20 (from the code review)
 
@@ -161,9 +161,12 @@ doesn't keep these, so each day without them is lost:
   cloud once the model has been tuned.
 - [x] ~~Set up training as in D19~~: superseded by D28, training runs on
   the laptop; `model/` is its own uv project (2026-12-09).
-- [ ] **First model (D28):** a lookup baseline (the train's own 28-day
-  record), then gradient-boosted trees over the six bands; time split
-  with a calibration week (D22); AUC for late or not, log loss,
+- [x] **Baseline (D29, 2026-12-09):** the train's own 28-day band
+  shares, smoothed; AUC 0.744 arrivals, 0.788 departures
+  ([model.md](model.md)). `uv run db-model-baseline`.
+- [ ] **First model (D28, D29):** gradient-boosted trees over the six
+  bands; time split with a calibration week (D22, D29); AUC for late or
+  not, log loss,
   calibration per band and per operator (D27's open question), and a
   with/without comparison per feature group. Use complete days only:
   the tables include 20 Oct (half a day, no operators) and the day of the

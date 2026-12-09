@@ -615,3 +615,32 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   - The local prediction API (D20) can load the model file directly.
   - If the laptop's disk gets tight, extracts can be limited to a date
     range.
+
+## D29. How models are scored and compared
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** The first model needs a bar to clear, and every later model
+  should be compared with it on equal terms. In the EDA, log-loss scores
+  alone were hard to read; AUC was easier.
+- **Decision:**
+  - **Split by time** (D22): the last 14 complete days are the test days,
+    the 7 before them the validation days, everything earlier the
+    training days. A day is complete when it has at least half the median
+    number of stops per day, which drops the first collected day and the
+    day of the backup. Tuning (and D22's calibration) uses only the
+    validation days; the test days are only scored.
+  - **Scores, on the test days, for arrivals and departures separately:**
+    AUC for late or not (6+ minutes or cancelled) as the headline; log
+    loss in bits and the share of uncertainty removed against predicting
+    the overall band shares; Brier score for late or not; calibration of
+    P(late) in ten equal groups; mean predicted against observed share per
+    band.
+  - **Baseline:** the train's own band shares at this station over the
+    past 28 days, pulled towards the overall shares with a strength tuned
+    on the validation days (`db_model.baseline`). A model is only worth
+    keeping if it beats it.
+  - Results are kept in [model.md](model.md), newest at the bottom.
+- **First result (2026-12-09):** the baseline scores AUC 0.744 for
+  arrivals and 0.788 for departures, removing 9.0% and 11.9% of the
+  uncertainty, but it hedges: its safest tenth of arrivals was predicted
+  18% late and was 10%.
