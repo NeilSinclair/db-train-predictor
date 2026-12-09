@@ -151,3 +151,25 @@ Test days, scored once with the chosen settings:
   more likely from more data (the 28-day histories only fill up from
   19 Nov), new information (weather forecasts, holidays, F17-F22), and
   the operator question.
+
+## 2026-12-09: the app's model, fitted on all days (D32)
+
+`uv run db-model-final`, saved as `data/model/final_<kind>.joblib`, which
+the app loads. Same settings as the tuned trees, trained on 21 Oct –
+1 Dec, with early stopping and calibration on the latest week, 2–8 Dec.
+It has no test days, so the tuned trees' scores above stand for it.
+
+- 68 rounds for arrivals, 67 for departures; calibration temperature 1.03.
+- The calibration biases are negative for every late band (arrivals
+  -0.14 for 6-15 down to -0.69 for 60+): the latest week was more
+  punctual than the weeks before it. Arrivals late (6+ min or cancelled)
+  per week: 45.8% and 44.9% in the weeks from 16 and 23 Nov, 40.3% in the
+  week from 30 Nov.
+- So the app now predicts less lateness than the scored model did. For
+  10 Dec, the mean chance of arriving late falls from 70% to 62% on
+  Berlin → Hamburg, 71% to 61% on Frankfurt → Berlin, and 63% to 52% on
+  Hannover → Bremen.
+- This is D22's plan working as intended (the calibration follows the
+  latest week), but one week is noisy: a stormy or unusually calm week
+  moves every prediction. Worth checking as more weeks come in whether
+  two pooled weeks make steadier biases.

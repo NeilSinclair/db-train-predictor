@@ -13,13 +13,14 @@ off.
 
 ## Run the app
 
-It needs the extracts and the trained models in `data/model/` (see D28):
+It needs the extracts and the app's models in `data/model/` (D28, D32):
 
 ```sh
 cd model
 uv run db-model-pull --host <vps>   # fresh extracts of the nightly backup
 uv run db-model-features            # builds data/model/model.duckdb
-uv run db-model-trees               # trains and saves the models
+uv run db-model-trees               # trains and scores the models (model.md)
+uv run db-model-final               # fits the app's models on every day (D32)
 ```
 
 Then, in two terminals:

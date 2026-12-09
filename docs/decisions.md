@@ -711,3 +711,26 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
     test weeks (D29). The app should use a model refitted on all complete
     days (to do).
 
+## D32. The app's model is fitted on every complete day
+- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Context:** The models scored in D29/D30 were trained only on the days
+  before the validation and test weeks, three weeks short of the latest
+  data. The app (D31) should use everything we have.
+- **Decision:**
+  - A second fit, `db-model-final`, uses the tuned settings on every
+    complete day except the last 7; those stop the training early and fit
+    D22's calibration, which D22 wants on the latest week. Saved as
+    `final_<kind>.joblib`, which the app loads; the scored models stay as
+    `trees_<kind>.joblib`.
+  - It has no test days, so it isn't scored. The scored fit's results
+    stand for it: same settings, more data.
+- **First fit (2026-12-09):** trained 21 Oct – 1 Dec, calibrated 2–8 Dec.
+  That week was more punctual (40.3% of arrivals late, against about 45%
+  in the two weeks before), so the calibration lowers the late bands and
+  the app predicts less lateness than before ([model.md](model.md)).
+- **Consequences:** Retraining for the app means pulling fresh extracts,
+  `db-model-features`, then `db-model-final`. One week of calibration
+  follows drift quickly but is noisy; whether to pool two weeks is in the
+  to-do list.
+

@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from db_model.split import complete_days, make_split
+from db_model.split import complete_days, final_split, make_split
 
 
 def days(first: date, count: int, per_day: int = 10) -> list[date]:
@@ -46,3 +46,16 @@ def test_each_day_lands_in_one_part():
 def test_too_few_days_are_refused():
     with pytest.raises(ValueError):
         make_split(pd.Series(days(date(2026, 10, 21), 25)))
+
+
+def test_final_split_validates_on_the_last_week_and_trains_on_the_rest():
+    days = pd.Series([date(2026, 10, 20) + timedelta(days=i) for i in range(30) for _ in range(10)])
+    train, valid = final_split(days)
+    assert train == (date(2026, 10, 20), date(2026, 11, 11))
+    assert valid == (date(2026, 11, 12), date(2026, 11, 18))
+
+
+def test_final_split_needs_a_week_of_training_days():
+    days = pd.Series([date(2026, 10, 20) + timedelta(days=i) for i in range(13)])
+    with pytest.raises(ValueError, match="6 training days"):
+        final_split(days)

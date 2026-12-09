@@ -2,7 +2,7 @@
 
 A journey is a train's departure at the boarding station plus the same
 trip's arrival at a later station (D25). Each gets the band probabilities
-of the saved trees model for its kind (D30), from the same features the
+of the app's trees model for its kind (D30, D32), from the same features the
 model was trained on, built the same way (D28): the stop's own features
 and the past 7 and 28 days of its train, route and station, up to two days
 before the day asked about.
@@ -23,14 +23,13 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from db_model import DATA_DIR
 from db_model.features import (
     BANDS, FEATURES, GROUPS, KEYS_SQL, KINDS, LEAD_DAYS, WINDOWS, band_sql, build_history, planned_sql,
     stop_features_sql, window_stats_sql,
 )
 from db_model.load import DATABASE
 from db_model.split import complete_days
-from db_model.trees import TreesModel
+from db_model.trees import TreesModel, final_path
 
 
 def timetable_change(year: int) -> date:
@@ -92,19 +91,18 @@ class Predictor:
         self.first_day, self.last_day = complete_days(days)
 
     @classmethod
-    def from_files(cls, database: Path = DATABASE, data_dir: Path = DATA_DIR) -> "Predictor":
-        """Opens the local database read-only and loads the saved models.
+    def from_files(cls, database: Path = DATABASE) -> "Predictor":
+        """Opens the local database read-only and loads the app's models.
 
         Args:
             database: The DuckDB file ``load`` built.
-            data_dir: The folder holding ``trees_<kind>.joblib``.
 
         Returns:
             A ready predictor.
         """
         conn = duckdb.connect(str(database), read_only=True)
         conn.execute("SET TimeZone = 'UTC'")
-        models = {kind: joblib.load(data_dir / f"trees_{kind}.joblib") for kind in KINDS}
+        models = {kind: joblib.load(final_path(kind)) for kind in KINDS}
         return cls(conn, models)
 
     @property

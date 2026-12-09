@@ -11,12 +11,19 @@ D22's calibration is then fitted on the validation days too, and the test
 days are only scored (D29). Each fitted model is saved to
 ``data/model/trees_<kind>.joblib``.
 
-Example::
+The app uses a second fit (``final``, D32): the same settings trained on
+every complete day but the last week, which stops the training and fits
+the calibration. It has no test days, so it can't be scored; the scores
+of the first fit stand for it. Saved to ``data/model/final_<kind>.joblib``.
+
+Examples::
 
     $ uv run db-model-trees
+    $ uv run db-model-final
 """
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -30,7 +37,7 @@ from db_model.calibration import Calibration
 from db_model.features import BANDS, FEATURES, KINDS
 from db_model.load import connect
 from db_model.metrics import auc, band_indices, calibration, is_late, late_probability, log_loss, summary
-from db_model.split import make_split
+from db_model.split import final_split, make_split
 
 CATEGORICAL = ["eva", "category", "operator", "position"]
 # Features grouped for the with/without comparison: each group is shuffled
@@ -245,6 +252,62 @@ def evaluate(frame: pd.DataFrame, params: dict = PARAMS) -> dict:
         "by_category": by_group(calibrated, test, "category"),
         "importance": group_importance(model, test),
     }
+
+
+def final_path(kind: str) -> Path:
+    """Where the app's model for one kind is saved.
+
+    Args:
+        kind: ``"arrival"`` or ``"departure"``.
+
+    Returns:
+        ``data/model/final_<kind>.joblib``.
+    """
+    return DATA_DIR / f"final_{kind}.joblib"
+
+
+def fit_final(frame: pd.DataFrame, params: dict = PARAMS) -> dict:
+    """Fits the app's model on every complete day (D32).
+
+    Args:
+        frame: All stops of one kind, with ``day``, ``band`` and ``FEATURES``.
+        params: ``HistGradientBoostingClassifier`` settings.
+
+    Returns:
+        ``model``, ``train`` and ``valid`` (first and last day of each),
+        and ``valid_bands``: mean predicted against observed share per band
+        on the validation days. Those days fitted the calibration, so this
+        checks the fit, not how good the model is.
+    """
+    train_days, valid_days = final_split(frame["day"])
+    days = pd.to_datetime(frame["day"]).dt.date
+    train = frame[(days >= train_days[0]) & (days <= train_days[1])]
+    valid = frame[(days >= valid_days[0]) & (days <= valid_days[1])]
+    model = fit(train, valid, params)
+    return {
+        "model": model,
+        "train": train_days,
+        "valid": valid_days,
+        "valid_bands": pd.DataFrame({"predicted": model.predict(valid).mean(axis=0),
+                                     "observed": baseline.band_shares(valid["band"])}, index=BANDS),
+    }
+
+
+def main_final() -> None:
+    """Fits and saves the app's model for arrivals and for departures."""
+    conn = connect()
+    for kind in KINDS:
+        frame = conn.execute(f"SELECT * FROM {kind}s").df()
+        result = fit_final(frame)
+        model = result["model"]
+        print(f"=== {kind}s: train {result['train'][0]} to {result['train'][1]}, "
+              f"valid {result['valid'][0]} to {result['valid'][1]}")
+        print(f"trees: {model.classifier.n_iter_} iterations; calibration T = {model.calibration.temperature:.3f}, "
+              f"biases {np.round(model.calibration.biases, 3).tolist()}")
+        print("bands, validation days (fitted the calibration):\n", result["valid_bands"].round(4))
+        joblib.dump(model, final_path(kind))
+        print(f"saved {final_path(kind)}\n")
+    conn.close()
 
 
 def main() -> None:

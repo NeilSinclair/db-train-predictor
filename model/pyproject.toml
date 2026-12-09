@@ -16,6 +16,7 @@ db-model-pull = "db_model.pull:main"
 db-model-features = "db_model.features:main"
 db-model-baseline = "db_model.baseline:main"
 db-model-trees = "db_model.trees:main"
+db-model-final = "db_model.trees:main_final"
 db-model-tune = "db_model.tune:main"
 db-model-serve = "db_model.api:main"
 

@@ -16,7 +16,8 @@ load and feature steps with tests, and a baseline to beat (D29,
 [model.md](model.md)), and the first real model beats it (D30). A first
 version of the app runs on the laptop (D31): a local API and a React
 frontend that show each train's chances of every delay band.
-**Next:** improve the model, retrain it on all days for the app.
+The app's model is fitted on all days, calibrated on the latest week
+(D32). **Next:** improve the model.
 
 ## Done 2026-10-20 (from the code review)
 
@@ -195,10 +196,12 @@ doesn't keep these, so each day without them is lost:
   week earlier.
 - [x] **React frontend (D31, 2026-12-09):** `cd frontend && npm run dev`,
   on localhost:5173.
-- [ ] **Retrain the app's model on all complete days.** The saved models
-  were trained only up to the validation week (D29), so the app's
-  predictions miss the last two weeks of patterns. Keep the evaluated run
-  for scores; save a second fit on everything for the app.
+- [x] **Retrain the app's model on all complete days (D32, 2026-12-09):**
+  `uv run db-model-final`, trained to 1 Dec and calibrated on 2–8 Dec;
+  the app loads it ([model.md](model.md)).
+- [ ] Check whether one week of calibration is too noisy for the app's
+  model (D32): compare the biases week by week as data comes in, and try
+  two pooled weeks.
 - [ ] Run the API in Docker on the laptop as D20 says, or record that
   `uv run` is enough while it's only used locally.
 - [ ] Use `/plan` for tomorrow's real timetable instead of last week's,

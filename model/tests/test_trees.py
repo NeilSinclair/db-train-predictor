@@ -110,3 +110,16 @@ def test_evaluate_scores_everything_on_the_test_days():
     assert summaries.loc["stops", "trees"] == summaries.loc["stops", "baseline"]
     assert summaries.loc["auc_late", "trees, calibrated"] > 0.7
     assert len(result["importance"]) == len(trees.FEATURE_GROUPS)
+
+
+def test_fit_final_validates_on_the_last_week_and_is_calibrated():
+    result = trees.fit_final(made_up(12_000, 4), SMALL)
+    assert result["valid"] == (date(2026, 12, 2), date(2026, 12, 8))
+    assert result["train"] == (date(2026, 10, 21), date(2026, 12, 1))
+    assert result["model"].calibration is not None
+    bands = result["valid_bands"]
+    assert bands["predicted"].to_numpy() == pytest.approx(bands["observed"].to_numpy(), abs=0.03)
+
+
+def test_final_models_are_saved_apart_from_the_scored_ones():
+    assert trees.final_path("arrival").name == "final_arrival.joblib"

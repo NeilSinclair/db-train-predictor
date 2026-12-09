@@ -82,3 +82,29 @@ def make_split(days: pd.Series, test_days: int = TEST_DAYS, valid_days: int = VA
         raise ValueError(f"Only {(train_end - first).days + 1} training days from {first} to {last}")
     return Split(train=(first, train_end), valid=(valid_start, test_start - timedelta(days=1)),
                  test=(test_start, last))
+
+
+def final_split(days: pd.Series, valid_days: int = VALID_DAYS) -> tuple[tuple[date, date], tuple[date, date]]:
+    """Splits the complete days for the model the app uses: no test days.
+
+    The last ``valid_days`` stop the training early and fit D22's
+    calibration, which D22 says should follow the latest week; every
+    earlier complete day trains.
+
+    Args:
+        days: The service day of every stop.
+        valid_days: How many days to validate on.
+
+    Returns:
+        The first and last training day, and the first and last
+        validation day.
+
+    Raises:
+        ValueError: If fewer than a week of training days would be left.
+    """
+    first, last = complete_days(days)
+    valid_start = last - timedelta(days=valid_days - 1)
+    train_end = valid_start - timedelta(days=1)
+    if (train_end - first).days + 1 < 7:
+        raise ValueError(f"Only {(train_end - first).days + 1} training days from {first} to {last}")
+    return (first, train_end), (valid_start, last)
