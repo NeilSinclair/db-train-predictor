@@ -76,3 +76,29 @@ def test_calibration_compares_predicted_and_observed_per_group():
     assert table["stops"].tolist() == [2, 2]
     assert table["predicted"].tolist() == pytest.approx([0.1, 0.8])
     assert table["observed"].tolist() == [0, 0.5]
+
+
+def test_event_calibration_sorts_by_predicted_chance():
+    table = metrics.event_calibration(np.array([0.9, 0.1, 0.8, 0.2]), np.array([True, False, False, False]),
+                                      groups=2)
+    assert table["predicted"].tolist() == pytest.approx([0.15, 0.85])
+    assert table["observed"].tolist() == [0, 0.5]
+
+
+def test_band_calibration_of_a_perfect_model_has_no_error():
+    bands = pd.Series(["on time", "6-15", "cancelled", "on time"])
+    table = metrics.band_calibration(one_hot(list(bands)), bands, groups=2)
+    assert list(table.index) == BANDS
+    assert table["error"].tolist() == pytest.approx([0] * len(BANDS))
+    assert table.loc["on time", ["predicted", "observed"]].tolist() == [0.5, 0.5]
+
+
+def test_band_calibration_finds_a_band_predicted_too_often():
+    probabilities = np.zeros((4, len(BANDS)))
+    probabilities[:, BANDS.index("on time")] = 0.5
+    probabilities[:, BANDS.index("6-15")] = 0.5
+    bands = pd.Series(["on time"] * 4)
+    table = metrics.band_calibration(probabilities, bands, groups=2)
+    assert table.loc["6-15", "error"] == pytest.approx(0.5)
+    assert table.loc["6-15", ["top_predicted", "top_observed"]].tolist() == [0.5, 0]
+    assert table.loc["on time", "error"] == pytest.approx(0.5)

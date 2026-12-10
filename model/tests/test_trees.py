@@ -111,6 +111,7 @@ def test_evaluate_scores_everything_on_the_test_days():
     assert summaries.loc["auc_late", "trees, calibrated"] > 0.7
     assert len(result["importance"]) == len(trees.FEATURE_GROUPS)
 
+    assert list(result["band_calibration"].index) == BANDS
 
 def test_fit_final_validates_on_the_last_week_and_is_calibrated():
     result = trees.fit_final(made_up(12_000, 4), SMALL)

@@ -124,11 +124,29 @@ def summary(probabilities: np.ndarray, bands: pd.Series, reference: np.ndarray) 
     }
 
 
+def event_calibration(predicted: np.ndarray, happened: np.ndarray, groups: int = 10) -> pd.DataFrame:
+    """Predicted chance of an event against how often it happened.
+
+    Stops are sorted by predicted chance and cut into ``groups`` of equal
+    size; in a calibrated model the two columns agree in every group.
+
+    Args:
+        predicted: The predicted chance of the event, one per stop.
+        happened: Whether the event happened, one per stop.
+        groups: How many groups.
+
+    Returns:
+        One row per group: ``stops``, ``predicted`` and ``observed``.
+    """
+    frame = pd.DataFrame({"predicted": predicted, "observed": np.asarray(happened, dtype=float)})
+    frame["group"] = pd.qcut(frame["predicted"].rank(method="first"), groups, labels=False)
+    return (frame.groupby("group")
+            .agg(stops=("observed", "size"), predicted=("predicted", "mean"), observed=("observed", "mean"))
+            .reset_index(drop=True))
+
+
 def calibration(probabilities: np.ndarray, bands: pd.Series, groups: int = 10) -> pd.DataFrame:
     """Predicted against observed P(late), in groups of equal size.
-
-    Stops are sorted by predicted P(late) and cut into ``groups``; in a
-    calibrated model the two columns agree in every group.
 
     Args:
         probabilities: One row per stop, one column per band.
@@ -138,8 +156,38 @@ def calibration(probabilities: np.ndarray, bands: pd.Series, groups: int = 10) -
     Returns:
         One row per group: ``stops``, ``predicted`` and ``observed``.
     """
-    frame = pd.DataFrame({"predicted": late_probability(probabilities), "observed": is_late(bands)})
-    frame["group"] = pd.qcut(frame["predicted"].rank(method="first"), groups, labels=False)
-    return (frame.groupby("group")
-            .agg(stops=("observed", "size"), predicted=("predicted", "mean"), observed=("observed", "mean"))
-            .reset_index(drop=True))
+    return event_calibration(late_probability(probabilities), is_late(bands), groups)
+
+
+def band_calibration(probabilities: np.ndarray, bands: pd.Series, groups: int = 10) -> pd.DataFrame:
+    """How well each band's probability is calibrated on its own.
+
+    For each band, stops are sorted by that band's probability and cut
+    into ``groups`` of equal size, as in ``event_calibration``.
+
+    Args:
+        probabilities: One row per stop, one column per band.
+        bands: The band each stop ended up in.
+        groups: How many groups.
+
+    Returns:
+        One row per band, in ``BANDS`` order: ``predicted`` and
+        ``observed`` (overall shares), ``error`` (the stop-weighted mean
+        gap between predicted and observed over the groups), and
+        ``top_predicted`` and ``top_observed`` (the group with the highest
+        predicted chance, where a rare band's warnings live).
+    """
+    index = band_indices(bands)
+    rows = []
+    for column, band in enumerate(BANDS):
+        table = event_calibration(probabilities[:, column], index == column, groups)
+        gap = (table["predicted"] - table["observed"]).abs()
+        rows.append({
+            "band": band,
+            "predicted": float(probabilities[:, column].mean()),
+            "observed": float(np.mean(index == column)),
+            "error": float(np.average(gap, weights=table["stops"])),
+            "top_predicted": float(table["predicted"].iloc[-1]),
+            "top_observed": float(table["observed"].iloc[-1]),
+        })
+    return pd.DataFrame(rows).set_index("band")

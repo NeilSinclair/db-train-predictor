@@ -173,3 +173,47 @@ It has no test days, so the tuned trees' scores above stand for it.
   latest week), but one week is noisy: a stormy or unusually calm week
   moves every prediction. Worth checking as more weeks come in whether
   two pooled weeks make steadier biases.
+
+## 2026-12-10: calibration per band
+
+D22 asks for reliability checks per band, not only for late or not. For
+each band, the test stops of the scored trees (25 Nov – 8 Dec) are sorted
+by that band's probability and cut into ten groups. Error is the
+stop-weighted mean gap between predicted and observed over the groups.
+`db-model-trees` now prints this table (`metrics.band_calibration`).
+
+| Arrivals | Predicted | Observed | Error, raw → calibrated | Top tenth, predicted vs observed |
+|---|---|---|---|---|
+| on time | 55.6% | 57.9% | 5.1 → 2.6 points | 90.3% vs 90.9% |
+| 6-15 | 22.2% | 21.2% | 2.2 → 1.0 | 40.4% vs 37.6% |
+| 15-30 | 11.2% | 10.3% | 1.2 → 0.9 | 25.7% vs 25.1% |
+| 30-60 | 5.3% | 5.0% | 0.8 → 0.3 | 19.8% vs 19.2% |
+| 60+ | 1.9% | 1.7% | 0.3 → 0.3 | 11.6% vs 9.7% |
+| cancelled | 3.8% | 4.0% | 0.8 → 0.6 | 13.7% vs 11.5% |
+
+Departures look the same, with smaller errors (on time 2.9 → 1.5 points,
+every late band 0.7 or less after calibration).
+
+- **Every band is well calibrated.** Each band's curve follows the
+  diagonal from the safest tenth to the riskiest, and after calibration
+  no late band is off by more than a point on average. The combined
+  numbers users read agree too: P(15+ min or cancelled) in the riskiest
+  tenth of arrivals is 58.6% predicted vs 58.9% observed.
+- **The calibration halves the error,** mostly in "on time" and 6-15.
+  The gap that's left is the shift already known: the test days were
+  more punctual than the validation week, so every late band runs a
+  little high together. A temperature can't fix that, and neither can a
+  better calibration method. Only following the drift can (the biases,
+  the open question on pooling weeks).
+- **Cancelled is the one band with the wrong spread.** It is too low for
+  the safest trains (arrivals: 0.6% predicted vs 0.9% observed in the
+  bottom tenth) and too high for the riskiest (13.7% vs 11.5%; departures
+  14.1% vs 11.6%). The model is too sure which trains get cancelled.
+  Cancellations come in bursts (a closed line cancels many trains at
+  once), so a train's past cancellations predict its future ones less
+  well than its past delays do. 60+ shows a little of the same at the
+  top (11.6% vs 9.7%).
+- **No change for now.** The gaps are about 2 points, in the rarest
+  bands. A temperature per band (vector scaling, 12 parameters instead
+  of 7) would fix the spread of cancelled. Worth trying if it still
+  shows once there's more data.

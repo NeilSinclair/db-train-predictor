@@ -36,7 +36,8 @@ from db_model import calibration as calibration_module
 from db_model.calibration import Calibration
 from db_model.features import BANDS, FEATURES, KINDS
 from db_model.load import connect
-from db_model.metrics import auc, band_indices, calibration, is_late, late_probability, log_loss, summary
+from db_model.metrics import (auc, band_calibration, band_indices, calibration, is_late, late_probability, log_loss,
+                              summary)
 from db_model.split import final_split, make_split
 
 CATEGORICAL = ["eva", "category", "operator", "position"]
@@ -225,7 +226,8 @@ def evaluate(frame: pd.DataFrame, params: dict = PARAMS) -> dict:
     Returns:
         ``split``, ``model``, ``iterations``, ``summaries`` (test scores of
         the overall shares, the baseline, and the trees before and after
-        calibration), ``calibration`` (test, calibrated trees), ``bands``,
+        calibration), ``calibration`` (test, calibrated trees),
+        ``band_calibration`` (the same per band), ``bands``,
         ``by_category`` and ``importance``.
     """
     split = make_split(frame["day"])
@@ -247,6 +249,7 @@ def evaluate(frame: pd.DataFrame, params: dict = PARAMS) -> dict:
             "trees, calibrated": summary(calibrated, test["band"], prior),
         }),
         "calibration": calibration(calibrated, test["band"]),
+        "band_calibration": band_calibration(calibrated, test["band"]),
         "bands": pd.DataFrame({"predicted": calibrated.mean(axis=0),
                                "observed": baseline.band_shares(test["band"])}, index=BANDS),
         "by_category": by_group(calibrated, test, "category"),
@@ -325,6 +328,7 @@ def main() -> None:
         print(result["summaries"].round(4).to_string())
         print("bands, test:\n", result["bands"].round(4))
         print("calibration of P(late), test:\n", result["calibration"].round(3))
+        print("calibration per band, test:\n", result["band_calibration"].round(4))
         print("P(late) by category, test:\n", result["by_category"].round(3))
         print("shuffling each feature group, test sample:\n", result["importance"].round(4))
         path = DATA_DIR / f"trees_{kind}.joblib"

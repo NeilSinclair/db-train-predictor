@@ -199,6 +199,12 @@ doesn't keep these, so each day without them is lost:
 - [x] **Retrain the app's model on all complete days (D32, 2026-12-09):**
   `uv run db-model-final`, trained to 1 Dec and calibrated on 2–8 Dec;
   the app loads it ([model.md](model.md)).
+- [x] **Calibration per band (2026-12-10):** every band is within about
+  a point after calibration; cancelled is a little too spread out (13.7%
+  predicted vs 11.5% observed in the riskiest tenth of arrivals)
+  ([model.md](model.md)). No change.
+- [ ] Try a temperature per band (vector scaling) if cancelled is still
+  too spread out with more data.
 - [ ] Check whether one week of calibration is too noisy for the app's
   model (D32): compare the biases week by week as data comes in, and try
   two pooled weeks.
