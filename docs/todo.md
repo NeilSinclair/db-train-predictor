@@ -203,6 +203,9 @@ doesn't keep these, so each day without them is lost:
   a point after calibration; cancelled is a little too spread out (13.7%
   predicted vs 11.5% observed in the riskiest tenth of arrivals)
   ([model.md](model.md)). No change.
+- [x] **Regression for minutes (2026-12-10):** no better than reading the
+  average or median off the band probabilities; best R² about 0.2
+  ([model.md](model.md)). `uv run db-model-regression`.
 - [ ] Try a temperature per band (vector scaling) if cancelled is still
   too spread out with more data.
 - [ ] Check whether one week of calibration is too noisy for the app's

@@ -217,3 +217,54 @@ every late band 0.7 or less after calibration).
   bands. A temperature per band (vector scaling, 12 parameters instead
   of 7) would fix the spread of cancelled. Worth trying if it still
   shows once there's more data.
+
+## 2026-12-10: predicting minutes (regression) against the bands
+
+`uv run db-model-regression`. Two regression trees predict the delay in
+minutes directly, with the same features, settings and split as the band
+trees: one with squared error (learns the average delay, scored by RMSE)
+and one with absolute error (learns the median, scored by MAE). They are
+compared with simple statistics, and with numbers read off the band
+trees' probabilities: the average (each band's chance times that band's
+average delay) and the median (where the chances, added up in order,
+pass one half, placed inside the band by the spread of its past delays).
+Test days 25 Nov – 8 Dec, cancelled stops left out, delays clipped to
+0–180 min.
+
+| Arrivals, test | MAE, min | RMSE, min | R² | Within 5 min |
+|---|---|---|---|---|
+| Overall median (4 min) for everyone | 7.79 | 16.25 | −0.10 | 74% |
+| Overall average (9 min) for everyone | 9.24 | 15.51 | 0 | 27% |
+| The train's own 28-day average | 7.77 | 14.10 | 0.17 | 55% |
+| Bands → average | 7.76 | **13.72** | **0.22** | 54% |
+| Bands → median | **6.80** | 14.26 | 0.15 | 69% |
+| Regression, squared error | 8.26 | 13.87 | 0.20 | 47% |
+| Regression, absolute error | 6.82 | 14.14 | 0.17 | 65% |
+
+Departures rank the same way (bands → average RMSE 12.21 vs regression
+12.40; bands → median MAE 5.50 vs regression 5.47).
+
+- **The regressions are no better than the bands.** Read the right way,
+  the band probabilities give an average as good as the squared-error
+  regression (slightly better: its calibration follows the latest week)
+  and a median as good as the absolute-error regression. A separate
+  minutes model would add nothing; the bands already hold the
+  information, and the whole distribution as well.
+- **Minutes are hard to predict a day ahead.** The best R² is about 0.2
+  (arrivals) to 0.26 (departures): four fifths of the variation is
+  unexplained. The best MAE, 6.8 min for arrivals, is one minute better
+  than saying "4 minutes late" for everyone.
+- **Every method shrinks big delays towards the middle.** Arrivals that
+  were 60+ minutes late averaged 91 min; the predictions for them
+  averaged 15–25 min. Arrivals that were on time (1.6 min) were predicted
+  4–8 min. The models can tell riskier trains apart, but not which run
+  of a train will be the bad one.
+- **Average or median depends on what the number is for.** The median
+  is closer on a typical trip (MAE, within 5 min); the average carries
+  the risk of a long delay (RMSE). For a headline on a card the median
+  reads better ("typically ~8 min late"), with the bars showing the
+  risk.
+- The bands' 25%–75% range held the actual delay 68% of the time for
+  arrivals (77% for departures), against 50% if exact. Many delays are
+  exactly 0 after clipping and sit on the range's lower edge, which
+  inflates this; check it without ties before showing ranges in the app.

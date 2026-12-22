@@ -35,16 +35,18 @@ TYPES = {
 }
 
 
-def connect(path: Path | str = DATABASE) -> duckdb.DuckDBPyConnection:
+def connect(path: Path | str = DATABASE, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     """Opens a DuckDB database with UTC as the session time zone.
 
     Args:
         path: The database file, or ``":memory:"``.
+        read_only: Open without write access, so other read-only users
+            (such as the app's API) can have it open at the same time.
 
     Returns:
         An open connection.
     """
-    conn = duckdb.connect(str(path))
+    conn = duckdb.connect(str(path), read_only=read_only)
     conn.execute("SET TimeZone = 'UTC'")
     return conn
 

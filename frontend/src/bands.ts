@@ -43,22 +43,47 @@ export function percent(p: number): string {
   return `${Math.round(p * 100)}%`
 }
 
-/** The band the probabilities put most weight on. */
-export function mostLikely(bands: BandProbability[]): Band {
-  return bands.reduce((best, b) => (b.probability > best.probability ? b : best)).band
+export interface Outlook {
+  headline: string
+  detail: string
 }
 
-export interface Mood {
-  face: string
-  words: string
+/**
+ * The summary on each card: on time if that's more likely than not,
+ * otherwise the likeliest delay; and the chance of being late. "On time"
+ * is nearly always the single biggest band, even when lateness is more
+ * likely overall, so the delay bands are compared among themselves.
+ */
+export function outlook(bands: BandProbability[]): Outlook {
+  const onTime = probabilityOf(bands, 'on time')
+  const late = bands
+    .filter((b) => b.band !== 'on time')
+    .reduce((best, b) => (b.probability > best.probability ? b : best))
+  if (onTime >= 0.5) {
+    return {
+      headline: 'Probably on time',
+      detail: `${percent(onTime)} chance · otherwise likeliest ${delayPhrase(late.band)}`,
+    }
+  }
+  return {
+    headline: `Probably ${delayPhrase(late.band)}`,
+    detail: `${percent(1 - onTime)} chance late · ${BAND_LABELS[late.band]}: ${percent(late.probability)}`,
+  }
 }
 
-/** A friendly summary of the chance of being on time. */
-export function mood(onTime: number): Mood {
-  if (onTime >= 0.8) return { face: '😊', words: 'Very likely on time' }
-  if (onTime >= 0.6) return { face: '🙂', words: 'Probably on time' }
-  if (onTime >= 0.4) return { face: '😐', words: 'Could go either way' }
-  return { face: '😟', words: 'Likely late' }
+/** A face for the chance of being on time. */
+export function face(onTime: number): string {
+  if (onTime >= 0.8) return '😊'
+  if (onTime >= 0.6) return '🙂'
+  if (onTime >= 0.4) return '😐'
+  return '😟'
+}
+
+/** "on time", "cancelled", or the delay, e.g. "6–15 min late". */
+export function delayPhrase(band: Band): string {
+  if (band === 'on time') return 'on time'
+  if (band === 'cancelled') return 'cancelled'
+  return `${BAND_LABELS[band]} late`
 }
 
 /** "09:05" from a local ISO time such as "2026-12-10T09:05:00". */

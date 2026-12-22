@@ -734,3 +734,23 @@ Statuses: **Accepted** (decided), **Open** (being discussed, not decided yet),
   follows drift quickly but is noisy; whether to pool two weeks is in the
   to-do list.
 
+
+## D33. Each card's headline: on time, or the likeliest delay
+- **Date:** 2026-12-10
+- **Status:** Accepted
+- **Context:** The app's cards said how likely the train is to be on time
+  ("Likely late"), not how late. Naming the single most likely band
+  instead doesn't work: "on time" is the biggest band for about 90% of
+  trains, even when lateness is more likely overall. On 10 Dec, Berlin →
+  Hamburg had "on time" as the biggest band for 61 of 66 departures and
+  arrivals, but under 50% for 42 of them.
+- **Decision:**
+  - If the chance of being on time is 50% or more: "Probably on time",
+    with that chance and the likeliest delay otherwise ("89% chance ·
+    otherwise likeliest 6–15 min late").
+  - If not: the likeliest of the delay bands and cancelled, compared
+    among themselves ("Probably 6–15 min late"), with the chance of being
+    late and of that band ("59% chance late · 6–15 min: 30%").
+  - The bars, table and face stay as they were.
+- **Consequences:** The headline can name a band with only about 30%
+  chance; the detail line shows that number, and the bars show the rest.

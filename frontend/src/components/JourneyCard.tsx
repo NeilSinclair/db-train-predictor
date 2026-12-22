@@ -1,9 +1,9 @@
-// One train between the two stations: times, a quick verdict, and the
+// One train between the two stations: times, the most likely delay, and the
 // full distributions on demand.
 
 import { useId, useState } from 'react'
-import type { Band, Journey } from '../api'
-import { BANDS, BAND_LABELS, clock, duration, mood, percent, probabilityOf } from '../bands'
+import type { Band, BandProbability, Journey } from '../api'
+import { BANDS, BAND_LABELS, clock, delayPhrase, duration, face, outlook, percent, probabilityOf } from '../bands'
 import { BandBar } from './BandBar'
 
 interface Props {
@@ -12,25 +12,23 @@ interface Props {
   to: string
 }
 
-function Verdict({ label, onTime }: { label: string; onTime: number }) {
-  const { face, words } = mood(onTime)
+// On time or the likeliest delay, and the chance of being late.
+function Verdict({ label, bands }: { label: string; bands: BandProbability[] }) {
+  const { headline, detail } = outlook(bands)
   return (
     <div className="verdict">
-      <span className="verdict__face" aria-hidden="true">{face}</span>
+      <span className="verdict__face" aria-hidden="true">{face(probabilityOf(bands, 'on time'))}</span>
       <span className="verdict__text">
         <span className="verdict__label">{label}</span>
-        <strong className="verdict__value">{percent(onTime)} on time</strong>
-        <span className="verdict__words">{words}</span>
+        <strong className="verdict__value">{headline}</strong>
+        <span className="verdict__words">{detail}</span>
       </span>
     </div>
   )
 }
 
 function happened(band: Band | null): string {
-  if (band === null) return 'unknown'
-  if (band === 'on time') return 'on time'
-  if (band === 'cancelled') return 'cancelled'
-  return `${BAND_LABELS[band]} late`
+  return band === null ? 'unknown' : delayPhrase(band)
 }
 
 export function JourneyCard({ journey, from, to }: Props) {
@@ -38,8 +36,6 @@ export function JourneyCard({ journey, from, to }: Props) {
   const detailsId = useId()
   const leaving = `Leaving ${from}`
   const arriving = `Arriving at ${to}`
-  const departureOnTime = probabilityOf(journey.departure_bands, 'on time')
-  const arrivalOnTime = probabilityOf(journey.arrival_bands, 'on time')
 
   return (
     <article className={`journey ${open ? 'journey--open' : ''}`}>
@@ -62,11 +58,11 @@ export function JourneyCard({ journey, from, to }: Props) {
         </div>
         <div className="journey__verdicts">
           <div>
-            <Verdict label="Leaves" onTime={departureOnTime} />
+            <Verdict label="Leaves" bands={journey.departure_bands} />
             <BandBar title={leaving} bands={journey.departure_bands} size="thin" />
           </div>
           <div>
-            <Verdict label="Arrives" onTime={arrivalOnTime} />
+            <Verdict label="Arrives" bands={journey.arrival_bands} />
             <BandBar title={arriving} bands={journey.arrival_bands} size="thin" />
           </div>
         </div>

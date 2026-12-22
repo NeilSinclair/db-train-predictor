@@ -20,7 +20,7 @@ const journeys: JourneysResult = {
     train: 'ICE 608', category: 'ICE', number: '608', towards: 'Hamburg-Altona',
     departure: '2026-12-10T05:27:00', arrival: '2026-12-10T07:25:00', minutes: 118,
     departure_bands: shares([0.88, 0.06, 0.02, 0.01, 0, 0.03]),
-    arrival_bands: shares([0.5, 0.27, 0.13, 0.04, 0.03, 0.03]),
+    arrival_bands: shares([0.3, 0.38, 0.17, 0.08, 0.04, 0.03]),
     actual: null,
   }],
 }
@@ -61,13 +61,15 @@ describe('App', () => {
     expect(await screen.findByLabelText('Day')).toHaveValue('2026-12-10')
   })
 
-  it('asks the API for the trains and shows a verdict for each', async () => {
+  it('asks the API for the trains and shows the outlook of each', async () => {
     await searchBerlinHamburg()
     expect(fetchMock).toHaveBeenCalledWith('/api/journeys?origin=8098160&destination=8002549&date=2026-12-10')
     const card = await screen.findByRole('article')
     expect(within(card).getByText('ICE 608')).toBeInTheDocument()
-    expect(within(card).getByText('88% on time')).toBeInTheDocument()
-    expect(within(card).getByText('50% on time')).toBeInTheDocument()
+    expect(within(card).getByText('Probably on time')).toBeInTheDocument()
+    expect(within(card).getByText('88% chance · otherwise likeliest 6–15 min late')).toBeInTheDocument()
+    expect(within(card).getByText('Probably 6–15 min late')).toBeInTheDocument()
+    expect(within(card).getByText('70% chance late · 6–15 min: 38%')).toBeInTheDocument()
     expect(screen.getByText(/taken from Thursday 3 December/)).toBeInTheDocument()
   })
 
@@ -76,7 +78,7 @@ describe('App', () => {
     await user.click(await screen.findByRole('button', { expanded: false }))
     const table = screen.getByRole('table')
     const row = within(table).getByRole('row', { name: /6–15 min/ })
-    expect(row).toHaveTextContent('6–15 min6%27%')
+    expect(row).toHaveTextContent('6–15 min6%38%')
     expect(screen.getAllByRole('group', { name: /^Arriving at Hamburg Hbf/ })).toHaveLength(2)
   })
 
